@@ -60,7 +60,7 @@ sound and volume, mouse/touch sensitivity, and camera height. They are saved in 
    - Start command: `npm start`
    - Instance type: **Free**
 4. Click **Create Web Service**. When the deploy finishes, open the `https://…onrender.com` URL
-   and share it with a friend.
+   and share it with a friend. (The blueprint uses the Singapore region; change `region:` in render.yaml for another.)
 
 Notes:
 - The server reads `PORT` from the environment, which Render sets automatically. No other
