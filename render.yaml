@@ -1,8 +1,10 @@
 # Render blueprint: one free Node web service (https://render.com/docs/blueprint-spec)
+# Region can't be changed on an existing service, so the Singapore one has its own name.
 services:
   - type: web
-    name: table-tennis-online
+    name: table-tennis-online-sg
     runtime: node
+    region: singapore
     plan: free
     buildCommand: npm install
     startCommand: npm start
