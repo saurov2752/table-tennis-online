@@ -1,0 +1,9 @@
+# Render blueprint: one free Node web service (https://render.com/docs/blueprint-spec)
+services:
+  - type: web
+    name: table-tennis-online
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz

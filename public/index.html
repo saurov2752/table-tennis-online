@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0c11" />
+  <title>Table Tennis Online</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23d3202a%22/%3E%3C/svg%3E" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div id="debug"></div>
+    <div id="help" class="panel hidden">
+      <h2>Hitting practice</h2>
+      <ul>
+        <li><b>Click</b> the table to capture the mouse, then <b>move</b> to place your paddle (Esc releases)</li>
+        <li><b>Click / Space</b> swing · hold <b>Shift</b> slice · hold <b>Ctrl</b> topspin</li>
+        <li><b>W/S</b> or <b>scroll</b> open / close the paddle face</li>
+        <li><b>K</b> hot-seat (camera jumps to whoever must hit next) · <b>P</b> pause</li>
+        <li><b>L</b> feed a ball · <b>T</b> slow-mo · <b>C</b> / <b>1</b> / <b>2</b> switch ends</li>
+        <li><b>M</b> bounce marker · <b>G</b> shot panel · <b>H</b> this help</li>
+      </ul>
+    </div>
+    <div id="shotPanel" class="panel hidden">
+      <h2>Test shots</h2>
+      <div id="presets" class="presets"></div>
+      <div class="row"><label>Launch from</label>
+        <select id="fromSel"><option value="opp">Opponent → me</option><option value="me">Me → opponent</option></select></div>
+      <div id="sliders"></div>
+      <div class="row buttons">
+        <button id="launchBtn">Launch (L)</button>
+        <label class="chk"><input type="checkbox" id="autoChk" checked /> Auto-feed</label>
+        <label class="chk"><input type="checkbox" id="randomChk" checked /> Random shots</label>
+        <label class="chk"><input type="checkbox" id="assistChk" checked /> Return assist</label>
+        <label class="chk"><input type="checkbox" id="slowChk" /> Slow-mo (T)</label>
+      </div>
+      <div id="readout" class="readout"></div>
+      <ol id="eventLog" class="log"></ol>
+    </div>
+  </div>
+  <button id="swingBtn" class="hidden" aria-label="Swing">SWING</button>
+  <div id="screens">
+    <section id="scrConnecting" class="screen hidden">
+      <div class="card center">
+        <h1 class="logo">Table Tennis <span>Online</span></h1>
+        <p class="conn-msg">Connecting to server…</p>
+        <p class="conn-sub muted"></p>
+        <div class="spinner"></div>
+        <button class="btn hidden" id="retryBtn">Retry</button>
+      </div>
+    </section>
+    <section id="scrLanding" class="screen hidden">
+      <div class="card center">
+        <h1 class="logo">Table Tennis <span>Online</span></h1>
+        <p class="muted">Two players, two browsers, one table. Each of you sees the match from your own end.</p>
+        <label class="field"><span>Your name (optional)</span><input id="nameInput" maxlength="16" autocomplete="nickname" placeholder="Player" /></label>
+        <button class="btn primary wide" id="createBtn">Create Match</button>
+        <div class="or">or join a friend</div>
+        <div class="join-row">
+          <input id="codeInput" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" />
+          <button class="btn" id="joinBtn">Join Match</button>
+        </div>
+        <p class="error" id="landingError"></p>
+        <p class="links"><a href="/?mode=practice">Practice hitting</a> · <a href="/?mode=hotseat">Hot-seat on one device</a></p>
+      </div>
+    </section>
+    <section id="scrLobby" class="screen hidden">
+      <div class="card center">
+        <p class="muted">Room code</p>
+        <div class="room-code" id="lobbyCode">------</div>
+        <p class="muted">Send this link to your opponent:</p>
+        <div class="link-row"><input id="lobbyUrl" readonly /><button class="btn primary" id="copyBtn">Copy link</button></div>
+        <p class="waiting"><span class="dot"></span> Waiting for opponent…</p>
+        <button class="btn" id="lobbyBackBtn">Back</button>
+      </div>
+    </section>
+    <section id="scrReady" class="screen hidden">
+      <div class="card center">
+        <h2>Ready?</h2>
+        <div class="versus"><span id="readyP0"></span><em>vs</em><span id="readyP1"></span></div>
+        <p class="muted">The match starts in a moment. You play from your own end of the table.</p>
+      </div>
+    </section>
+  </div>
+  <div id="fatal" class="hidden"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

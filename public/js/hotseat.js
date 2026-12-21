@@ -1,0 +1,185 @@
+// Hot-seat mode (?mode=hotseat): a full local match on one device. The view jumps to whoever
+// must act next. Runs the same shared match engine the server uses.
+import { PlayerCamera } from './camera.js';
+import { Hud } from './hud.js';
+import { InputController } from './input.js';
+import { HIT_PLANE, SIDE_SIGN, PADDLE_PHYS } from '/shared/constants.js';
+import {
+  createGame, stepGame, createStepper, predictLanding, TICK_DT, activePlayer, forcePoint,
+} from '/shared/physics.js';
+
+const params = new URLSearchParams(location.search);
+
+export function startHotseat(gs, app) {
+  const { sound } = app;
+  const canvas = document.getElementById('game');
+  const hud = new Hud();
+  const pcam = new PlayerCamera(gs.camera);
+  const swingBtn = document.getElementById('swingBtn');
+  if (matchMedia('(pointer: coarse)').matches) swingBtn.classList.remove('hidden');
+  const input = new InputController(canvas, pcam, { swingButton: swingBtn });
+  const names = ['Player 1', 'Player 2'];
+  let assistOn = true;
+  let assistMarker = true;
+  app.onSettings((st) => {
+    input.sensitivity = st.sensitivity;
+    input.touchSensitivity = 1.6 * st.sensitivity;
+    pcam.heightOffset = st.cameraHeight;
+    assistMarker = st.marker;
+    assistOn = st.assist;
+  });
+  let lastCount = null;
+
+  const overrides = {};
+  if (params.get('points')) overrides.pointsToWin = Math.max(2, Number(params.get('points')));
+  if (params.get('bestof')) overrides.bestOf = Math.max(1, Number(params.get('bestof')));
+  let g = createGame(overrides, (Math.random() * 1e9) | 0);
+
+  // Each player's last paddle target; the active player's comes from the local input.
+  const lastInput = [0, 1].map(() => ({ x: 0, y: HIT_PLANE.DEFAULT_Y, angle: PADDLE_PHYS.DEFAULT_ANGLE }));
+  let active = activePlayer(g);
+  let pending = null; // swing/toss pressed this frame, consumed by the next tick
+  let ballPrev = { ...g.ball.p };
+  let landing = null;
+  let landingTimer = 0;
+  const stepper = createStepper(TICK_DT);
+  const timeScale = Math.min(1, Math.max(0.1, Number(params.get('speed')) || 1)); // ?speed=0.25 slow-mo for testing
+
+  function viewPlayer(p, animate) {
+    const end = g.ends[p];
+    if (end !== pcam.side || animate) {
+      pcam.setSide(end, animate);
+      gs.setOwnSide(end);
+    }
+    input.setTarget(lastInput[p].x, lastInput[p].y);
+    input.angle = lastInput[p].angle;
+  }
+  viewPlayer(active, false);
+  hud.showControlsOnce();
+
+  function handleEvents(events) {
+    for (const e of events) {
+      if (sound.event(e)) continue;
+      switch (e.type) {
+        case 'pointScored':
+          sound.point(true);
+          hud.showBanner(`${names[e.scorer]} scores`, e.reason, 2000);
+          break;
+        case 'letServe':
+          hud.showBanner('Let', 'Replay the serve', 1500);
+          break;
+        case 'gameOver':
+          sound.game(true);
+          hud.showBanner(`${names[e.gameWinner]} wins game ${g.gameNumber}`, `Games ${e.games[0]}–${e.games[1]} · switching ends`, 3000);
+          break;
+        case 'endsSwitched':
+          if (g.phase !== 'gameOver') hud.showBanner('Switch ends', 'Deciding game: first to 5', 2000);
+          viewPlayer(activePlayer(g), true);
+          break;
+        case 'matchOver':
+          sound.match(true);
+          hud.showMatchOver({
+            title: `${names[e.winner]} wins the match!`,
+            score: `${e.games[0]} – ${e.games[1]}`,
+            games: [`Final game ${g.scores[0]}–${g.scores[1]}`],
+            status: 'Local hot-seat match',
+            onRematch: () => { hud.hideMatchOver(); g = createGame(overrides, (Math.random() * 1e9) | 0); active = activePlayer(g); viewPlayer(active, false); },
+            onMenu: () => { location.href = '/'; },
+          });
+          break;
+        default:
+      }
+    }
+  }
+
+  function tick(dt) {
+    const inputs = [0, 1].map((p) => ({ ...lastInput[p] }));
+    if (pending) {
+      Object.assign(inputs[active], { swing: true, swingType: pending.swingType, toss: true, serve: true });
+      pending = null;
+    }
+    ballPrev = { ...g.ball.p };
+    g.paddles.A.assist = g.paddles.B.assist = assistOn ? 1 : 0;
+    const events = stepGame(g, inputs, dt);
+    handleEvents(events);
+    if (events.some((e) => e.type === 'bounce' || e.type === 'paddle' || e.type === 'serveHit')) landingTimer = 0;
+    // Hot-seat: hand the controls (and the view) to whoever must act next.
+    const next = activePlayer(g);
+    if (next !== active) {
+      active = next;
+      if (!events.some((e) => e.type === 'endsSwitched') && !pcam.isTransitioning) viewPlayer(active, false);
+    }
+  }
+
+  // ---------- keys ----------
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey) return;
+    switch (e.code) {
+      case 'KeyP': g.paused = !g.paused; hud.setPaused(g.paused); break;
+      case 'KeyM': app.settings.set('marker', !assistMarker); break;
+      case 'KeyH': hud.showControls(); break;
+      case 'BracketLeft': handleEvents(forcePoint(g, 0)); break;  // debug: point to Player 1
+      case 'BracketRight': handleEvents(forcePoint(g, 1)); break; // debug: point to Player 2
+      default:
+    }
+  });
+  window.addEventListener('resize', () => gs.resize());
+
+  // ---------- loop ----------
+  let last = performance.now();
+  let fpsAcc = 0; let fpsFrames = 0; let fps = 0;
+  const lerpP = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+  function frame(now) {
+    const realDt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+
+    const s = input.sample(realDt);
+    Object.assign(lastInput[active], { x: s.x, y: s.y, angle: s.angle, swingType: s.swingType });
+    if (s.swing) pending = { swingType: s.swingType };
+
+    // The game waits while the controls overlay is open.
+    const alpha = stepper(g.paused || hud.controlsOpen ? 0 : realDt * timeScale, tick);
+
+    const end = g.ends[active];
+    landingTimer -= realDt;
+    if (landingTimer <= 0) {
+      landingTimer = 0.1;
+      const live = g.phase === 'rally' || g.phase === 'serveFlight';
+      const incoming = live && Math.sign(g.ball.v.z) === SIDE_SIGN[end];
+      landing = assistMarker && incoming ? predictLanding(g.ball, end) : null;
+    }
+
+    pcam.update(realDt, g.paddles[pcam.side].base.x);
+    for (const side of ['A', 'B']) {
+      const pad = g.paddles[side];
+      gs.setPaddle(side, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw);
+    }
+    gs.updateFigures(realDt);
+    gs.setBall(lerpP(ballPrev, g.ball.p, alpha), true);
+    gs.setBounceMarker(landing);
+    gs.render();
+
+    // HUD
+    hud.setScore({ names, games: g.games, scores: g.scores, server: g.server, gameNumber: g.gameNumber, highlight: active });
+    const count = g.phase === 'countdown' ? Math.max(1, Math.ceil(g.phaseT)) : null;
+    if (count !== lastCount && !g.paused) { if (count) sound.beep(false); else if (lastCount) sound.beep(true); }
+    lastCount = count;
+    hud.setCountdown(count);
+    let prompt = '';
+    if (g.phase === 'serveReady') prompt = `${names[g.server]} to serve: Space / click / tap to toss`;
+    else if (g.phase === 'toss') prompt = 'Space / click / tap again to strike (Shift: backspin, Ctrl: topspin)';
+    hud.setPrompt(prompt);
+
+    fpsAcc += realDt; fpsFrames++;
+    if (fpsAcc > 0.5) { fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+    hud.setDebug(`hot-seat · you are ${names[active]} (end ${end})\nfps: ${fps}\nmouse: ${input.locked ? 'captured' : 'click table to capture'}`);
+    rafId = requestAnimationFrame(frame);
+  }
+  let rafId = requestAnimationFrame(frame);
+
+  window.__tt = {
+    get g() { return g; }, gs, pcam, input, hud,
+    press: (swingType = 'normal') => { pending = { swingType }; },
+    stop: () => { cancelAnimationFrame(rafId); input.dispose(); gs.dispose(); },
+  };
+}
