@@ -7,7 +7,7 @@ import { EasyAssist } from './easy.js';
 import { ShotPanel, ShotReferee, RPM, randomFeed } from './debug.js';
 import { HALF_LENGTH, HIT_PLANE, TABLE, SIDE_SIGN } from '/shared/constants.js';
 import {
-  createBall, makeLaunch, stepBall, createStepper, predictLanding, isDead, vec, TICK_DT, GUIDED,
+  createBall, makeLaunch, stepBall, createStepper, predictLanding, isDead, vec, TICK_DT, GUIDED, padScale,
   createPaddle, updatePaddle, classifyReturn,
 } from '/shared/physics.js';
 
@@ -239,7 +239,7 @@ export function startPractice(gs, app) {
     pcam.update(realDt, paddles[own].base.x);
     for (const side of ['A', 'B']) {
       const pad = paddles[side];
-      gs.setPaddle(side, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw);
+      gs.setPaddle(side, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw, padScale(pad));
     }
     gs.updateFigures(realDt);
     if (!paused) gs.setBall(rp, true);

@@ -19,7 +19,7 @@
 import { HIT_PLANE, PADDLE_PHYS, SIDE_SIGN, SWING, HIT_ASSIST } from '/shared/constants.js';
 import { EasyAssist } from './easy.js';
 import {
-  createPaddle, updatePaddle, predictLanding, stepBall, cloneBall, serveStrike, serveType, GUIDED, TICK_DT,
+  createPaddle, updatePaddle, predictLanding, stepBall, cloneBall, serveStrike, serveType, GUIDED, padScale, TICK_DT,
 } from '/shared/physics.js';
 
 const INTERP_DELAY = 0.1;    // s behind the newest server state
@@ -590,9 +590,9 @@ export class OnlineMatch {
       ['A', 'B'].forEach((end, k) => {
         if (k === myIdx) {
           const pad = this.localPad;
-          this.gs.setPaddle(end, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw);
+          this.gs.setPaddle(end, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw, padScale(pad));
         } else {
-          this.gs.setPaddle(end, S.paddles[k].p, S.paddles[k].angle, S.paddles[k].yaw);
+          this.gs.setPaddle(end, S.paddles[k].p, S.paddles[k].angle, S.paddles[k].yaw, S.paddles[k].scale || 1);
         }
       });
       this.gs.setBall(ballP, true);

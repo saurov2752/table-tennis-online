@@ -369,8 +369,12 @@ export function updatePaddle(pad, target, dt) {
  * normal, picks up the paddle's velocity (swing), and friction turns the paddle's tangential
  * motion into spin. Off-centre hits bend the effective normal outward and lose some pace.
  */
+/** Blade size factor: Easy mode players get the big bat. */
+export function padScale(pad) { return (pad.assist ?? 0) >= GUIDED ? PADDLE.EASY_SCALE : 1; }
+
 export function collidePaddle(b, pad, frac, events, assistStrength = HIT_ASSIST.STRENGTH) {
   if (pad.hitCooldown > 0) return false;
+  const sc = padScale(pad);
   const pp = {
     x: pad.prevP.x + (pad.p.x - pad.prevP.x) * frac,
     y: pad.prevP.y + (pad.p.y - pad.prevP.y) * frac,
@@ -378,11 +382,11 @@ export function collidePaddle(b, pad, frac, events, assistStrength = HIT_ASSIST.
   };
   const c = { x: b.p.x - pp.x, y: b.p.y - pp.y, z: b.p.z - pp.z };
   // Quick reject.
-  if (dot(c, c) > (PADDLE.RADIUS * 1.2 + R) ** 2) return false;
+  if (dot(c, c) > (PADDLE.RADIUS * sc * 1.2 + R) ** 2) return false;
 
   const { n, u, r } = paddleBasis(pad.side, pad.angle, pad.yaw);
   const dn = dot(c, n); const du = dot(c, u); const dr = dot(c, r);
-  const rx = PADDLE.RADIUS; const ry = PADDLE.RADIUS * PADDLE.HEIGHT_SCALE;
+  const rx = PADDLE.RADIUS * sc; const ry = PADDLE.RADIUS * sc * PADDLE.HEIGHT_SCALE;
   // Closest point on the elliptical disc (approximate: scale back onto the ellipse).
   const e2 = (dr / rx) ** 2 + (du / ry) ** 2;
   let qr = dr; let qu = du;
@@ -960,7 +964,7 @@ export function stepGame(g, inputs, dt) {
 
 /** Compact snapshot for broadcasting. Paddles are listed by end: [A, B]. */
 export function gameSnapshot(g) {
-  const pad = (e) => ({ p: { ...g.paddles[e].p }, angle: g.paddles[e].angle, yaw: g.paddles[e].yaw });
+  const pad = (e) => ({ p: { ...g.paddles[e].p }, angle: g.paddles[e].angle, yaw: g.paddles[e].yaw, scale: padScale(g.paddles[e]) });
   return {
     t: g.time,
     ball: { p: { ...g.ball.p }, v: { ...g.ball.v }, spin: { ...g.ball.spin } },

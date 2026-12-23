@@ -377,8 +377,9 @@ export class GameScene {
   }
 
   /** angle: open(+)/closed(-) face tilt; yaw: face turned toward +X (world) by this many rad. */
-  setPaddle(side, p, angle = 0, yaw = 0) {
+  setPaddle(side, p, angle = 0, yaw = 0, scale = 1) {
     const pad = this.paddles[side === 'A' ? 0 : 1];
+    pad.tilt.scale.setScalar(scale);
     pad.root.position.set(p.x, p.y, p.z);
     pad.yaw.rotation.y = side === 'A' ? yaw : Math.PI - yaw;
     pad.tilt.rotation.x = -angle;

@@ -42,7 +42,7 @@ export class Hud {
         <div class="easy-only">
           <ol class="steps">
             <li>Move your mouse (or finger) <b>left and right</b>. The bat's height is set for you.</li>
-            <li>Get the bat <b>in line with the ball</b> and it hits by itself, no click needed. Flick the mouse <b>up quickly</b> as it arrives to hit harder.</li>
+            <li>Get your (big) bat <b>in line with the ball</b> and it hits by itself, no click needed. Flick the mouse <b>up quickly</b> as it arrives to hit harder.</li>
             <li>To <b>serve</b>: click, tap or press <b>Space</b> once.</li>
           </ol>
           <p class="tip">The ball must bounce once on your side before you hit it. The ring on the table shows where it will land. Each point starts slow and gets faster as the rally goes on.

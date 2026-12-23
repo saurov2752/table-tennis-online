@@ -31,6 +31,7 @@ export const BALL = Object.freeze({
 export const PADDLE = Object.freeze({
   RADIUS: 0.077,         // blade is ~15 cm wide; modelled as a slightly squashed disc
   HEIGHT_SCALE: 1.05,    // blade is a little taller than wide
+  EASY_SCALE: 2.5, // Easy mode: a bigger bat (blade and reach), so being in line with the ball is enough
   THICKNESS: 0.012,      // blade + rubbers
   HANDLE_LENGTH: 0.10,
   HANDLE_WIDTH: 0.026,

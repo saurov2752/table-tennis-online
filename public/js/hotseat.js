@@ -7,17 +7,18 @@ import { InputController } from './input.js';
 import { EasyAssist, intercept } from './easy.js';
 import { HIT_PLANE, SIDE_SIGN, PADDLE_PHYS } from '/shared/constants.js';
 import {
-  createGame, stepGame, createStepper, predictLanding, TICK_DT, activePlayer, forcePoint, GUIDED,
+  createGame, stepGame, createStepper, predictLanding, TICK_DT, activePlayer, forcePoint, GUIDED, padScale,
 } from '/shared/physics.js';
 
 const params = new URLSearchParams(location.search);
 
-// Computer opponent levels. AIM: how far (m, std dev) its bat lands from the ball, growing
+// Computer opponent levels (it plays with the Easy mode big bat). AIM: how far (m, std dev)
+// its bat lands from the ball, growing
 // as the rally speeds up; FLICK: how often it strokes instead of blocking.
 const CPU_LEVELS = {
-  easy: { AIM: 0.075, FLICK: 0.15, SERVE_DELAY: 1.4 },
-  normal: { AIM: 0.055, FLICK: 0.35, SERVE_DELAY: 1.1 },
-  hard: { AIM: 0.04, FLICK: 0.55, SERVE_DELAY: 0.9 },
+  easy: { AIM: 0.16, FLICK: 0.15, SERVE_DELAY: 1.4 },
+  normal: { AIM: 0.12, FLICK: 0.35, SERVE_DELAY: 1.1 },
+  hard: { AIM: 0.09, FLICK: 0.55, SERVE_DELAY: 0.9 },
 };
 const gauss = () => { const u = Math.random() || 1e-9; return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); };
 
@@ -238,7 +239,7 @@ export function startHotseat(gs, app) {
     pcam.update(realDt, g.paddles[pcam.side].base.x);
     for (const side of ['A', 'B']) {
       const pad = g.paddles[side];
-      gs.setPaddle(side, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw);
+      gs.setPaddle(side, lerpP(pad.prevP, pad.p, alpha), pad.angle, pad.yaw, padScale(pad));
     }
     gs.updateFigures(realDt);
     gs.setBall(lerpP(ballPrev, g.ball.p, alpha), true);
