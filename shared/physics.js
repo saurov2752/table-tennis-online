@@ -348,7 +348,9 @@ export function updatePaddle(pad, target, dt) {
   pad.yaw = autoYaw(pad.side, pad.base.x);
 
   // Position: base + forward reach during the stroke (toward the net).
-  const reach = type ? HIT_PLANE.REACH * reachShape(tau) : 0;
+  // Easy mode bats don't lunge forward: a stroke adds speed, but the bat stays where the
+  // ball is expected (so a flick can't make it miss).
+  const reach = type && (pad.assist ?? 0) < GUIDED ? HIT_PLANE.REACH * reachShape(tau) : 0;
   pad.p = vec(pad.base.x, pad.base.y, s * (HALF_LENGTH + HIT_PLANE.BACK) - s * reach);
 
   // Contact velocity: pointer motion plus the stroke's designed face speed.
@@ -452,7 +454,7 @@ export function classifyReturn(b, hitter, maxTime = 2) {
     for (const e of ev) {
       if (e.type === 'net') touchedNet = true;
       else if (e.type === 'table') {
-        if (e.side !== hitter) return { r: 'in', x: e.p.x, z: e.p.z, t };
+        if (e.side !== hitter) return { r: 'in', x: e.p.x, z: e.p.z, t, net: touchedNet };
         return { r: touchedNet ? 'net' : 'short', x: e.p.x, t };
       } else if (e.type === 'floor' || e.type === 'tableSide') {
         if (touchedNet && Math.sign(e.p.z) === SIDE_SIGN[hitter]) return { r: 'net', x: e.p.x, t };
@@ -490,12 +492,32 @@ export function guidedReturn(b, pad) {
     for (let vy = -3; vy <= 8; vy += 0.3) {
       test.p = { ...b.p }; test.v = { x: vx, y: vy, z: vz }; test.spin = { ...b.spin };
       const res = classifyReturn(test, pad.side, 1.6);
-      if (res.r !== 'in') continue;
-      const err = Math.abs(res.z - zt);
+      if (res.r !== 'in' || res.net) continue; // a net cord ball dies: never aim for one
+      // Prefer balls the other player can actually reach: one bounce, then up to their bat.
+      test.p = { ...b.p }; test.v = { x: vx, y: vy, z: vz }; test.spin = { ...b.spin };
+      const err = Math.abs(res.z - zt) + (reachesBat(test, otherEnd(pad.side)) ? 0 : 10);
       if (!best || err < best.err) best = { vy, err };
     }
     if (best) { b.v = { x: vx, y: best.vy, z: vz }; return; }
   }
+}
+
+/** Does this ball (one bounce on `side` still to come) reach that side's resting bat plane at a playable height? */
+function reachesBat(sim, side) {
+  const s = SIDE_SIGN[side];
+  const planeZ = HALF_LENGTH + HIT_PLANE.BACK;
+  const ev = [];
+  let bounces = 0;
+  for (let t = 0; t < 2.5; t += TICK_DT) {
+    ev.length = 0;
+    stepBall(sim, TICK_DT, ev);
+    for (const e of ev) {
+      if (e.type === 'table') { if (e.side !== side || ++bounces > 1) return false; }
+      else if (e.type === 'floor' || e.type === 'tableSide') return false;
+    }
+    if (sim.p.z * s >= planeZ) return bounces === 1 && sim.p.y >= HIT_PLANE.MIN_Y + 0.05 && sim.p.y <= HIT_PLANE.MAX_Y;
+  }
+  return false;
 }
 
 /** See HIT_ASSIST in constants.js. Mutates b.v within the allowed window. */
