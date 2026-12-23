@@ -54,13 +54,18 @@ export function startHotseat(gs, app) {
   const stepper = createStepper(TICK_DT);
   const timeScale = Math.min(1, Math.max(0.1, Number(params.get('speed')) || 1)); // ?speed=0.25 slow-mo for testing
 
+  // The view always stays behind Player 1 (and follows Player 1 when ends switch).
+  // Whoever must hit next gets the controls; Player 2 moves the far paddle from this view.
   function viewPlayer(p, animate) {
-    const end = g.ends[p];
-    if (end !== pcam.side || animate) {
-      pcam.setSide(end, animate);
-      gs.setOwnSide(end);
+    const viewEnd = g.ends[0];
+    if (viewEnd !== pcam.side || animate) {
+      pcam.setSide(viewEnd, animate);
+      gs.setOwnSide(viewEnd);
     }
-    input.setTarget(lastInput[p].x, lastInput[p].y);
+    const end = g.ends[p];
+    pcam.controlSide = end === viewEnd ? null : end;
+    // With a free cursor (Easy mode) the cursor itself places the new paddle.
+    if (input.useLock) input.setTarget(lastInput[p].x, lastInput[p].y);
     input.angle = lastInput[p].angle;
   }
   viewPlayer(active, false);
@@ -132,7 +137,7 @@ export function startHotseat(gs, app) {
     const next = activePlayer(g);
     if (next !== active) {
       active = next;
-      if (!events.some((e) => e.type === 'endsSwitched') && !pcam.isTransitioning) viewPlayer(active, false);
+      if (!events.some((e) => e.type === 'endsSwitched')) viewPlayer(active, false);
     }
   }
 

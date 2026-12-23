@@ -26,7 +26,7 @@ Open http://localhost:3000 in two browser windows (or two devices on your networ
 see "Ready?", a 3-2-1 countdown, and the match starts.
 
 Other modes:
-- `/?mode=hotseat`: a full match on one device, with the view jumping to whoever must play.
+- `/?mode=hotseat`: a full match on one device. The view stays behind Player 1; whoever must hit next gets the controls.
 - `/?mode=practice`: hitting practice with a ball feeder and a test-shot panel.
 
 ## How to play

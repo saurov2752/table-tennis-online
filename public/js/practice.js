@@ -3,6 +3,7 @@
 import { PlayerCamera } from './camera.js';
 import { Hud } from './hud.js';
 import { InputController } from './input.js';
+import { EasyAssist } from './easy.js';
 import { ShotPanel, ShotReferee, RPM, randomFeed } from './debug.js';
 import { HALF_LENGTH, HIT_PLANE, TABLE, SIDE_SIGN } from '/shared/constants.js';
 import {
@@ -31,7 +32,14 @@ export function startPractice(gs, app) {
   if (matchMedia('(pointer: coarse)').matches) swingBtn.classList.remove('hidden');
   const input = new InputController(canvas, pcam, { swingButton: swingBtn });
   let assistMarker = true;
+  let easyOn = true;
+  const easy = new EasyAssist();
+  let flight = 0; // counts shots, so Easy mode swings once per ball
   app.onSettings((st) => {
+    easyOn = st.easy;
+    // Easy mode keeps the screen clean: the test-shot panel and key list are for Pro mode (G / H still open them).
+    document.getElementById('shotPanel').classList.toggle('hidden', st.easy);
+    document.getElementById('help').classList.toggle('hidden', st.easy);
     input.sensitivity = st.sensitivity;
     input.touchSensitivity = 1.6 * st.sensitivity;
     input.useLock = !st.easy;
@@ -47,6 +55,7 @@ export function startPractice(gs, app) {
     A: { x: 0, y: HIT_PLANE.DEFAULT_Y, angle: paddles.A.angle, swing: false, swingType: 'normal' },
     B: { x: 0, y: HIT_PLANE.DEFAULT_Y, angle: paddles.B.angle, swing: false, swingType: 'normal' },
   };
+  const rawInput = { x: 0, y: HIT_PLANE.DEFAULT_Y }; // where the mouse puts my paddle, before Easy mode's pull
   let pendingSwing = null; // swing pressed this frame, consumed by the next physics tick
   let paused = false;
   let hotseat = false;
@@ -91,6 +100,7 @@ export function startPractice(gs, app) {
     referee = new ShotReferee(hitter);
     lastHitter = hitter;
     awaitingReturnFrom = other(hitter);
+    flight++;
     simTime = 0; deadTimer = 0; landing = null;
     gs.clearTrail();
     panel.clearLog();
@@ -108,6 +118,7 @@ export function startPractice(gs, app) {
     panel.log(`${side} ${stroke}: ${(sp * 3.6).toFixed(0)} km/h, ${Math.abs(top).toFixed(0)} rpm ${top >= 0 ? 'top' : 'back'}${e.edge ? ' (rim!)' : e.offCenter > 0.7 ? ' (off-centre)' : ''}`, 'info');
     referee = new ShotReferee(side);
     referee.fromPaddle = true;
+    flight++;
     lastHitter = side;
     awaitingReturnFrom = other(side);
     deadTimer = 0;
@@ -117,6 +128,14 @@ export function startPractice(gs, app) {
   function tick(dt) {
     // Paddles first (server-style: validated targets -> positions/velocities).
     const own = pcam.side;
+    // Easy mode: pull my paddle to the ball and swing for me.
+    if (easyOn) {
+      const incoming = Math.sign(ball.v.z) === SIDE_SIGN[own] && !isDead(ball) && lastHitter !== own;
+      easy.update(dt, ball, own, incoming, flight);
+      const tg = easy.target(rawInput.x, rawInput.y);
+      targets[own].x = tg.x; targets[own].y = tg.y;
+      if (easy.shouldSwing() && !pendingSwing) pendingSwing = input.swingType === 'normal' ? 'top' : input.swingType;
+    }
     if (pendingSwing) { targets[own].swing = true; targets[own].swingType = pendingSwing; pendingSwing = null; }
     updatePaddle(paddles.A, targets.A, dt);
     updatePaddle(paddles.B, targets.B, dt);
@@ -169,7 +188,7 @@ export function startPractice(gs, app) {
       case 'KeyL': launch(); break;
       case 'KeyT': panel.slow = !panel.slow; break;
       case 'KeyM': app.settings.set('marker', !assistMarker); break;
-      case 'KeyG': panel.toggle(); break;
+      case 'KeyG': panel.toggle(); break; // also works in Easy mode
       case 'KeyH': hud.toggleHelp(); break;
       case 'KeyK':
         hotseat = !hotseat;
@@ -198,6 +217,7 @@ export function startPractice(gs, app) {
     const own = pcam.side;
     const s = input.sample(realDt);
     targets[own].x = s.x; targets[own].y = s.y; targets[own].angle = s.angle;
+    rawInput.x = s.x; rawInput.y = s.y;
     if (s.swing) pendingSwing = s.swingType;
     paddles.A.assist = paddles.B.assist = panel.returnAssist ? 1 : 0;
 
@@ -233,7 +253,7 @@ export function startPractice(gs, app) {
 
     fpsAcc += realDt; fpsFrames++;
     if (fpsAcc > 0.5) { fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
-    hud.setDebug(`you: Player ${own}${pcam.isTransitioning ? ' (switching…)' : ''}${hotseat ? ' · HOT-SEAT' : ''}\nfps: ${fps}\nmouse: ${input.locked ? 'captured' : 'click table to capture'}${panel.slow ? '\nSLOW-MO 0.25×' : ''}${paused ? '\nPAUSED' : ''}`);
+    hud.setDebug(`you: Player ${own}${pcam.isTransitioning ? ' (switching…)' : ''}${hotseat ? ' · HOT-SEAT' : ''}\nfps: ${fps}${easyOn ? '\neasy mode: move near the ball, it hits by itself' : `\nmouse: ${input.locked ? 'captured' : 'click table to capture'}`}${panel.slow ? '\nSLOW-MO 0.25×' : ''}${paused ? '\nPAUSED' : ''}`);
     rafId = requestAnimationFrame(frame);
   }
   let rafId = requestAnimationFrame(frame);

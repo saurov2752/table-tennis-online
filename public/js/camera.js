@@ -19,6 +19,7 @@ export class PlayerCamera {
   constructor(camera) {
     this.camera = camera;
     this.side = 'A';
+    this.controlSide = null;  // hot-seat: the paddle being moved, when it isn't the one at this camera's end
     this.heightOffset = 0;   // settings: camera height
     this.followX = 0;
     this.transition = null;  // { from:{pos,look}, t }
@@ -48,7 +49,7 @@ export class PlayerCamera {
 
   /** Z of the paddle hit plane for this camera's side. */
   hitPlaneZ(reach = 0) {
-    return SIDE_SIGN[this.side] * (HALF_LENGTH + HIT_PLANE.BACK - reach);
+    return SIDE_SIGN[this.controlSide || this.side] * (HALF_LENGTH + HIT_PLANE.BACK - reach);
   }
 
   update(dt, paddleX = 0) {
