@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { io } from 'socket.io-client';
+import { HIT_PLANE } from '../shared/constants.js';
 
 const PORT = 39000 + Math.floor(Math.random() * 500);
 const URL = `http://localhost:${PORT}`;
@@ -48,7 +49,7 @@ test('create, join, match starts, state streams, third player gets "Room is full
   a.emit('input', { seq: 1, paddleX: 50, paddleY: -3, faceAngle: 9, swing: false });
   await new Promise((r) => setTimeout(r, 800));
   const padA = states.at(-1).paddles[0];
-  assert.ok(padA.p.x <= 1.05 + 1e-9 && padA.p.y >= 0.78 - 1e-9, JSON.stringify(padA));
+  assert.ok(padA.p.x <= 1.05 + 1e-9 && padA.p.y >= HIT_PLANE.MIN_Y - 1e-9, JSON.stringify(padA));
 
   // Latency ping.
   const pong = await emit(a, 'ping', { t: 123 });

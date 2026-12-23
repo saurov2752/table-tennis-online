@@ -19,7 +19,7 @@
 import { HIT_PLANE, PADDLE_PHYS, SIDE_SIGN, SWING, HIT_ASSIST } from '/shared/constants.js';
 import { EasyAssist } from './easy.js';
 import {
-  createPaddle, updatePaddle, predictLanding, stepBall, cloneBall, serveStrike, TICK_DT,
+  createPaddle, updatePaddle, predictLanding, stepBall, cloneBall, serveStrike, serveType, GUIDED, TICK_DT,
 } from '/shared/physics.js';
 
 const INTERP_DELAY = 0.1;    // s behind the newest server state
@@ -59,8 +59,6 @@ export class OnlineMatch {
     this.lastCount = null;
     this.easy = new EasyAssist();
     this.autoServe = false;
-    this.easySwingAt = null;
-    this.localSwingAt = null;
     this.lastLocalHit = -1e9;     // performance.now() of my last predicted hit / serve
     this.recentSounds = {};       // type -> time, to avoid double sounds after a correction
     this.landing = null;
@@ -361,6 +359,7 @@ export class OnlineMatch {
       swing: swing || false,
       stroke: this.localTarget.swingType,
       assist: !!this.settings.s.assist,
+      easy: !!this.settings.s.easy,
       // Ball time I saw when I swung: the server applies the swing on that tick.
       swingAt: swing && swingAt != null ? swingAt : undefined,
     });
@@ -461,19 +460,13 @@ export class OnlineMatch {
     const sNow = this.serverNow(now);
     const ready = L && sNow != null;
 
-    // Easy mode: pull the paddle to the incoming ball and swing for the player.
+    // Easy mode: slide my bat onto the incoming ball when it is already close.
     if (easyOn && ready && !paused && this.input.enabled) {
       const incoming = LIVE.has(L.phase) && Math.sign(L.ball.v.z) === SIDE_SIGN[this.myEnd] && !this.pendingHit;
       const ball = this.pball && !this.pball.toss ? this.pball.b : (incoming ? this.authBallAt(sNow + this.lead) : null);
-      const ballT = this.pball && !this.pball.toss ? this.pball.t : sNow + this.lead;
-      this.easy.update(realDt, ball, this.myEnd, incoming, this.incomingSince, ballT);
+      this.easy.update(realDt, ball, this.myEnd, incoming, this.incomingSince);
       const tg = this.easy.target(this.localTarget.x, this.localTarget.y);
       this.localTarget.x = tg.x; this.localTarget.y = tg.y;
-      const at = swing ? null : this.easy.scheduleSwing();
-      if (at != null) {
-        swing = inp.swingType === 'normal' ? 'top' : inp.swingType;
-        this.easySwingAt = at; // both the server and my local paddle start the swing on that tick
-      }
       // One-press serve: strike automatically near the top of the toss I see.
       const tossBall = this.pball && this.pball.toss ? this.pball.b : (L.phase === 'toss' ? L.ball : null);
       if (this.autoServe && L.phase === 'toss' && L.serving === this.me && tossBall && tossBall.v.y < 0.3 && !serveHit) {
@@ -485,7 +478,7 @@ export class OnlineMatch {
     }
     if (L && L.phase !== 'toss' && L.phase !== 'serveReady') this.autoServe = false;
     const serving = L && ['countdown', 'serveReady', 'toss'].includes(L.phase);
-    if (swing && !serving && this.easySwingAt == null) this.localTarget.swing = true;
+    if (swing && !serving) this.localTarget.swing = true;
 
     // Ball lead: ahead when the ball is coming to me, behind otherwise; changed gradually.
     const predict = ready && this.wantPrediction();
@@ -524,9 +517,7 @@ export class OnlineMatch {
     this.acc += paused ? 0 : realDt;
     // A swing starts on my next tick; tell the server which ball time that tick shows.
     const tickBallT = ready ? sNow + this.lead - this.acc + TICK_DT : null;
-    const swingAt = swing && this.easySwingAt != null ? this.easySwingAt : tickBallT;
-    if (swing && this.easySwingAt != null) { this.localSwingType = swing; this.localSwingAt = this.easySwingAt; this.easySwingAt = null; }
-    if (this.input.enabled && (swing || now - this.lastSend >= SEND_INTERVAL)) this.sendInput(now, swing, swingAt);
+    if (this.input.enabled && (swing || now - this.lastSend >= SEND_INTERVAL)) this.sendInput(now, swing, tickBallT);
     // The serve strike is aimed at the toss height I saw, like a swing.
     if (serveHit) {
       this.socket.emit('serveHit', { stroke: serveHit, at: tickBallT ?? undefined });
@@ -544,12 +535,8 @@ export class OnlineMatch {
     }
     for (let k = 1; k <= ticks; k++) {
       this.acc -= TICK_DT;
-      this.localPad.assist = this.settings.s.assist ? HIT_ASSIST.STRENGTH : 0;
-      if (this.localSwingAt != null && ready && sNow + this.lead - this.acc >= this.localSwingAt - 1e-6) {
-        this.localTarget.swing = true;
-        this.localTarget.swingType = this.localSwingType;
-        this.localSwingAt = null;
-      }
+      this.localPad.assist = this.settings.s.easy ? GUIDED : this.settings.s.assist ? HIT_ASSIST.STRENGTH : 0;
+      this.localPad.rallyHits = L ? L.rallyHits || 0 : 0;
       updatePaddle(this.localPad, this.localTarget, TICK_DT);
       this.localTarget.swing = false;
       if (this.pball) {
@@ -563,9 +550,10 @@ export class OnlineMatch {
         // My serve strike, predicted with the server's solver (minus its small random error).
         const sv = this.localServe;
         if (pb.toss && sv && pb.t + dt >= sv.at && pb.b.v.y <= 0.3) {
-          const { v, spin } = serveStrike(pb.b, this.myEnd, sv.type, sv.angle);
+          const stype = serveType(this.localPad, sv.type);
+          const { v, spin } = serveStrike(pb.b, this.myEnd, stype, sv.angle);
           pb.b.v = v; pb.b.spin = spin;
-          this.localPad.swing = { t: SWING.TIME * 0.15, type: sv.type };
+          this.localPad.swing = { t: SWING.TIME * 0.15, type: SWING.TYPES[stype] ? stype : 'normal' };
           this.localPad.hitCooldown = 0.5;
           this.localServe = null;
           this.pendingHit = { t: pb.t };

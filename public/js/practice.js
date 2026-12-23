@@ -7,7 +7,7 @@ import { EasyAssist } from './easy.js';
 import { ShotPanel, ShotReferee, RPM, randomFeed } from './debug.js';
 import { HALF_LENGTH, HIT_PLANE, TABLE, SIDE_SIGN } from '/shared/constants.js';
 import {
-  createBall, makeLaunch, stepBall, createStepper, predictLanding, isDead, vec, TICK_DT,
+  createBall, makeLaunch, stepBall, createStepper, predictLanding, isDead, vec, TICK_DT, GUIDED,
   createPaddle, updatePaddle, classifyReturn,
 } from '/shared/physics.js';
 
@@ -34,7 +34,8 @@ export function startPractice(gs, app) {
   let assistMarker = true;
   let easyOn = true;
   const easy = new EasyAssist();
-  let flight = 0; // counts shots, so Easy mode swings once per ball
+  let flight = 0;
+  let rallyHits = 0; // returns since the last feed: Easy mode speeds up with each one // counts shots, so Easy mode swings once per ball
   app.onSettings((st) => {
     easyOn = st.easy;
     // Easy mode keeps the screen clean: the test-shot panel and key list are for Pro mode (G / H still open them).
@@ -43,6 +44,7 @@ export function startPractice(gs, app) {
     input.sensitivity = st.sensitivity;
     input.touchSensitivity = 1.6 * st.sensitivity;
     input.useLock = !st.easy;
+    input.mouseFlick = st.easy;
     if (st.easy && document.pointerLockElement) document.exitPointerLock();
     hud.setEasy(st.easy);
     pcam.heightOffset = st.cameraHeight;
@@ -101,6 +103,7 @@ export function startPractice(gs, app) {
     lastHitter = hitter;
     awaitingReturnFrom = other(hitter);
     flight++;
+    rallyHits = 0; paddles.A.rallyHits = paddles.B.rallyHits = 0;
     simTime = 0; deadTimer = 0; landing = null;
     gs.clearTrail();
     panel.clearLog();
@@ -121,6 +124,8 @@ export function startPractice(gs, app) {
     flight++;
     lastHitter = side;
     awaitingReturnFrom = other(side);
+    rallyHits++;
+    paddles.A.rallyHits = paddles.B.rallyHits = rallyHits;
     deadTimer = 0;
     if (hotseat) switchSide(other(side), false); // hand control to whoever must hit next
   }
@@ -128,13 +133,12 @@ export function startPractice(gs, app) {
   function tick(dt) {
     // Paddles first (server-style: validated targets -> positions/velocities).
     const own = pcam.side;
-    // Easy mode: pull my paddle to the ball and swing for me.
+    // Easy mode: slide my bat onto the ball when it is already close.
     if (easyOn) {
       const incoming = Math.sign(ball.v.z) === SIDE_SIGN[own] && !isDead(ball) && lastHitter !== own;
       easy.update(dt, ball, own, incoming, flight);
       const tg = easy.target(rawInput.x, rawInput.y);
       targets[own].x = tg.x; targets[own].y = tg.y;
-      if (easy.shouldSwing() && !pendingSwing) pendingSwing = input.swingType === 'normal' ? 'top' : input.swingType;
     }
     if (pendingSwing) { targets[own].swing = true; targets[own].swingType = pendingSwing; pendingSwing = null; }
     updatePaddle(paddles.A, targets.A, dt);
@@ -219,7 +223,7 @@ export function startPractice(gs, app) {
     targets[own].x = s.x; targets[own].y = s.y; targets[own].angle = s.angle;
     rawInput.x = s.x; rawInput.y = s.y;
     if (s.swing) pendingSwing = s.swingType;
-    paddles.A.assist = paddles.B.assist = panel.returnAssist ? 1 : 0;
+    paddles.A.assist = paddles.B.assist = easyOn ? GUIDED : panel.returnAssist ? 1 : 0;
 
     const simDt = paused ? 0 : realDt * (panel.slow ? 0.25 : 1);
     const alpha = stepper(simDt, tick);

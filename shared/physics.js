@@ -425,7 +425,8 @@ export function collidePaddle(b, pad, frac, events, assistStrength = HIT_ASSIST.
   }
   const sp = applyContact(b, nrm, e, PADDLE_PHYS.FRICTION, pad.v);
   if (sp > 0) {
-    if (assistStrength > 0) assistReturn(b, pad.side, assistStrength);
+    if (assistStrength >= GUIDED) guidedReturn(b, pad);
+    else if (assistStrength > 0) assistReturn(b, pad.side, assistStrength);
     pad.hitCooldown = PADDLE_PHYS.HIT_COOLDOWN;
     events.push({ type: 'paddle', side: pad.side, p: { ...b.p }, speed: sp, offCenter: off, edge: !onFace });
     return true;
@@ -447,7 +448,7 @@ export function classifyReturn(b, hitter, maxTime = 2) {
     for (const e of ev) {
       if (e.type === 'net') touchedNet = true;
       else if (e.type === 'table') {
-        if (e.side !== hitter) return { r: 'in', x: e.p.x, t };
+        if (e.side !== hitter) return { r: 'in', x: e.p.x, z: e.p.z, t };
         return { r: touchedNet ? 'net' : 'short', x: e.p.x, t };
       } else if (e.type === 'floor' || e.type === 'tableSide') {
         if (touchedNet && Math.sign(e.p.z) === SIDE_SIGN[hitter]) return { r: 'net', x: e.p.x, t };
@@ -456,6 +457,41 @@ export function classifyReturn(b, hitter, maxTime = 2) {
     }
   }
   return { r: 'long', x: sim.p.x, t: maxTime };
+}
+
+/** Assist strength that turns on guidedReturn (Easy mode) instead of the small nudge. */
+export const GUIDED = 2;
+const EASY_SPEED = { START: 4, STEP: 0.5, MAX: 10, FLICK: 0.5 }; // m/s horizontal
+
+/**
+ * Easy mode return: any clean touch of the bat sends the ball back onto the opponent's half.
+ * The bat's own motion still shapes the shot: moving it toward the net (a flick or a stroke)
+ * hits harder and deeper, moving it sideways sends the ball that way.
+ */
+export function guidedReturn(b, pad) {
+  const toward = -SIDE_SIGN[pad.side];
+  const fwd = Math.max(0, pad.v.z * toward);
+  const power = clamp(fwd / 6, 0, 1);
+  // Slow at the start of a point, a little faster with every return; a flick adds more.
+  const base = Math.min(EASY_SPEED.MAX, EASY_SPEED.START + EASY_SPEED.STEP * (pad.rallyHits || 0));
+  const zt = toward * HALF_LENGTH * (0.55 + 0.3 * power);
+  const xt = clamp(b.p.x * 0.4 + pad.v.x * 0.15, -(HALF_WIDTH - 0.15), HALF_WIDTH - 0.15);
+  b.spin = { x: b.spin.x * 0.5, y: b.spin.y * 0.3, z: b.spin.z * 0.5 };
+  const test = cloneBall(b);
+  for (const scale of [1, 0.8, 0.65, 0.5]) {
+    const H = base * (1 + EASY_SPEED.FLICK * power) * scale;
+    const dx = xt - b.p.x; const dz = zt - b.p.z; const d = Math.hypot(dx, dz) || 1;
+    const vx = (H * dx) / d; const vz = (H * dz) / d;
+    let best = null;
+    for (let vy = -3; vy <= 8; vy += 0.3) {
+      test.p = { ...b.p }; test.v = { x: vx, y: vy, z: vz }; test.spin = { ...b.spin };
+      const res = classifyReturn(test, pad.side, 1.6);
+      if (res.r !== 'in') continue;
+      const err = Math.abs(res.z - zt);
+      if (!best || err < best.err) best = { vy, err };
+    }
+    if (best) { b.v = { x: vx, y: best.vy, z: vz }; return; }
+  }
 }
 
 /** See HIT_ASSIST in constants.js. Mutates b.v within the allowed window. */
@@ -680,14 +716,20 @@ export function serveStrike(b, end, type, angleIn, r1 = 0.5, r2 = 0.5) {
  * away from the default makes the serve longer (open) or shorter (closed), plus a little noise.
  * Placement: the serve goes cross-court from where the ball was tossed.
  */
+/** Serve profile: Easy mode players always serve the slow, friendly one. */
+export function serveType(pad, swingType) {
+  if ((pad.assist ?? 0) >= GUIDED) return 'easy';
+  return SERVE.PROFILES[swingType] && swingType !== 'easy' ? swingType : 'normal';
+}
+
 function strikeServe(g, inp, out) {
   const end = serverEnd(g);
-  const type = SERVE.PROFILES[inp.swingType] ? inp.swingType : 'normal';
+  const pad = g.paddles[end];
+  const type = serveType(pad, inp.swingType);
   const { v, spin } = serveStrike(g.ball, end, type, inp.angle, rand(g), rand(g));
   g.ball.v = v;
   g.ball.spin = spin;
-  const pad = g.paddles[end];
-  pad.swing = { t: SWING.TIME * 0.15, type };
+  pad.swing = { t: SWING.TIME * 0.15, type: SWING.TYPES[type] ? type : 'normal' };
   pad.hitCooldown = 0.5;
   g.phase = 'serveFlight';
   g.rally = { hitter: end, receiver: otherEnd(end), stage: 'needOwn', bounced: 0, net: false, t: 0 };
@@ -785,7 +827,7 @@ function referee(g, e, out) {
       if (e.side === H) { awardPoint(g, Rv, 'Double hit', out); return; }
       if (serving) { awardPoint(g, H, 'Volley: hit the serve before it bounced', out); return; }
       if (r.bounced === 0) { awardPoint(g, H, 'Volley: hit before it bounced', out); return; }
-      g.rally = { hitter: e.side, receiver: otherEnd(e.side), stage: 'rally', bounced: 0, net: false, t: 0 };
+      g.rally = { hitter: e.side, receiver: otherEnd(e.side), stage: 'rally', bounced: 0, net: false, t: 0, hits: (r.hits || 0) + 1 };
       return;
     }
     case 'floor':
@@ -806,8 +848,9 @@ function refereeFlight(g, out) {
   const b = g.ball;
   const notYetIn = r.stage === 'needOpp' || (r.stage === 'rally' && r.bounced === 0);
   const outsideTable = Math.abs(b.p.x) > HALF_WIDTH + R || Math.abs(b.p.z) > HALF_LENGTH + R;
-  if (notYetIn && outsideTable && b.p.y < TABLE.HEIGHT - R) {
-    // Below the playing surface outside the table without having bounced in: it can't land in.
+  if (notYetIn && outsideTable && b.p.y < TABLE.HEIGHT - R && b.v.y < 0) {
+    // Falling below the playing surface outside the table without having bounced in: it can't
+    // land in. (A ball struck from below table height, still rising, can.)
     const onHitterSide = sideOfZ(b.p.z) === r.hitter;
     if (r.stage === 'needOpp') awardPoint(g, r.receiver, r.net ? 'Serve into the net' : 'Serve went out', out);
     else awardPoint(g, r.receiver, onHitterSide && r.net ? 'Into the net' : 'Out', out);
@@ -876,6 +919,8 @@ export function stepGame(g, inputs, dt) {
     }
     case 'serveFlight':
     case 'rally': {
+      // Easy mode returns speed up as the rally goes on.
+      g.paddles.A.rallyHits = g.paddles.B.rallyHits = g.rally ? g.rally.hits || 0 : 0;
       const ev = [];
       stepBall(g.ball, dt, ev, [g.paddles.A, g.paddles.B]);
       if (g.rally) g.rally.t += dt;
@@ -919,6 +964,7 @@ export function gameSnapshot(g) {
   return {
     t: g.time,
     ball: { p: { ...g.ball.p }, v: { ...g.ball.v }, spin: { ...g.ball.spin } },
+    rallyHits: g.rally ? g.rally.hits || 0 : 0,
     paddles: [pad('A'), pad('B')],
     phase: g.phase,
     serving: g.server,

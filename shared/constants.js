@@ -43,7 +43,7 @@ export const HIT_PLANE = Object.freeze({
   REACH: 0.25,           // extra forward reach during a swing
   MIN_X: -1.05,
   MAX_X: 1.05,
-  MIN_Y: TABLE.HEIGHT + 0.02,
+  MIN_Y: TABLE.HEIGHT - 0.3,     // the bat is behind the table, so it can reach under table height
   MAX_Y: TABLE.HEIGHT + 0.75,
   DEFAULT_Y: TABLE.HEIGHT + 0.22,
 });
@@ -151,5 +151,6 @@ export const SERVE = Object.freeze({
     normal: { b1: 0.42, b2: 0.85, t1: 0.28, topspin: 120 },
     top: { b1: 0.25, b2: 1.15, t1: 0.22, topspin: 320 },     // Ctrl: fast and long
     slice: { b1: 0.62, b2: 0.4, t1: 0.34, topspin: -330 },   // Shift: short backspin
+    easy: { b1: 0.5, b2: 0.75, t1: 0.42, topspin: 40 },       // Easy mode: slow, friendly serve
   },
 });

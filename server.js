@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { HIT_PLANE, PADDLE_PHYS, HIT_ASSIST } from './shared/constants.js';
 import {
-  createGame, stepGame, gameSnapshot, TICK_DT, matchConfig,
+  createGame, stepGame, gameSnapshot, TICK_DT, matchConfig, GUIDED,
 } from './shared/physics.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -82,7 +82,7 @@ class Room {
   }
 
   blankInput() {
-    return { x: 0, y: HIT_PLANE.DEFAULT_Y, angle: PADDLE_PHYS.DEFAULT_ANGLE, swingType: 'normal', swing: false, toss: false, serve: false, seq: 0, recvT: 0, swingAt: 0, serveAt: 0, assist: true, count: 0, windowStart: 0 };
+    return { x: 0, y: HIT_PLANE.DEFAULT_Y, angle: PADDLE_PHYS.DEFAULT_ANGLE, swingType: 'normal', swing: false, toss: false, serve: false, seq: 0, recvT: 0, swingAt: 0, serveAt: 0, assist: true, easy: false, count: 0, windowStart: 0 };
   }
 
   publicState() {
@@ -176,8 +176,8 @@ class Room {
     const inputs = this.inputs.map((inp) => ({
       x: inp.x, y: inp.y, angle: inp.angle, swingType: inp.swingType, swing: due(inp), toss: inp.toss, serve: serveDue(inp),
     }));
-    // Return assist is each player's own setting and only affects their own hits.
-    this.inputs.forEach((inp, i) => { g.paddles[g.ends[i]].assist = inp.assist ? HIT_ASSIST.STRENGTH : 0; });
+    // Return assist / Easy mode is each player's own setting and only affects their own hits.
+    this.inputs.forEach((inp, i) => { g.paddles[g.ends[i]].assist = inp.easy ? GUIDED : inp.assist ? HIT_ASSIST.STRENGTH : 0; });
     this.inputs.forEach((inp) => {
       if (due(inp)) inp.swing = false;
       if (serveDue(inp) || g.phase !== 'toss') inp.serve = false;
@@ -300,6 +300,7 @@ io.on('connection', (socket) => {
     inp.y = num(d.paddleY, HIT_PLANE.MIN_Y, HIT_PLANE.MAX_Y, inp.y);
     inp.angle = num(d.faceAngle, PADDLE_PHYS.ANGLE_MIN, PADDLE_PHYS.ANGLE_MAX, inp.angle);
     if (typeof d.assist === 'boolean') inp.assist = d.assist;
+    if (typeof d.easy === 'boolean') inp.easy = d.easy;
     if (d.swing) {
       inp.swing = true;
       // Never more than 0.3 s into the future.

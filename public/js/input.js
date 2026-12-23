@@ -5,6 +5,9 @@
 import { HIT_PLANE, PADDLE_PHYS } from '/shared/constants.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// Mouse flick (Easy mode): moving the cursor up faster than SPEED (screen heights are 2 units)
+// over the last WINDOW_MS plays a stroke.
+const FLICK = { SPEED: 4.5, WINDOW_MS: 150, HOLD_MS: 250, COOLDOWN_MS: 120 };
 
 export class InputController {
   constructor(canvas, pcam, { swingButton = null } = {}) {
@@ -19,6 +22,10 @@ export class InputController {
     this.keys = new Set();
     this.locked = false;
     this.absPointer = null;       // fallback when pointer lock isn't available
+    this.mouseFlick = false;      // easy mode: a quick upward mouse move swings, no click needed
+    this._trail = [];             // recent free-cursor positions { t, x, y } for flick detection
+    this._flickUntil = 0;         // while a flick stroke plays, the bat stays where the flick began
+    this._flickFrom = null;
     this.touch = null;            // { id, x, y, t, vy }
     this.enabled = true;
     this._ac = new AbortController();
@@ -51,6 +58,7 @@ export class InputController {
         this.target.y = clamp(this.target.y + d.dy, HIT_PLANE.MIN_Y, HIT_PLANE.MAX_Y);
       } else {
         this.absPointer = { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 };
+        if (this.mouseFlick) this._checkFlick(performance.now());
       }
     }, opt);
     canvas.addEventListener('wheel', (e) => {
@@ -116,6 +124,23 @@ export class InputController {
     }
   }
 
+  /** Free cursor: a fast upward move is a stroke. The bat holds the spot where the move began. */
+  _checkFlick(now) {
+    const p = this.absPointer;
+    this._trail.push({ t: now, x: p.x, y: p.y });
+    while (this._trail.length && now - this._trail[0].t > FLICK.WINDOW_MS) this._trail.shift();
+    if (now < this._flickUntil + FLICK.COOLDOWN_MS || this._trail.length < 2) return;
+    const a = this._trail[0];
+    const dt = (now - a.t) / 1000;
+    if (dt < 0.015) return;
+    const vy = (p.y - a.y) / dt; // screen heights are 2 units: +up
+    if (vy > FLICK.SPEED) {
+      this._flickFrom = { x: a.x, y: a.y };
+      this._flickUntil = now + FLICK.HOLD_MS;
+      this.queueSwing(this.swingType === 'slice' ? 'slice' : 'top');
+    }
+  }
+
   get swingType() {
     if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) return 'slice';
     if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) return 'top';
@@ -133,7 +158,8 @@ export class InputController {
     if (this.keys.has('KeyS')) this.angle -= 1.2 * dt;
     this.angle = clamp(this.angle, PADDLE_PHYS.ANGLE_MIN, PADDLE_PHYS.ANGLE_MAX);
     if (!this.locked && this.absPointer && !this.pcam.isTransitioning) {
-      const hit = this.pcam.screenToHitPlane(this.absPointer.x, this.absPointer.y);
+      const ptr = performance.now() < this._flickUntil && this._flickFrom ? this._flickFrom : this.absPointer;
+      const hit = this.pcam.screenToHitPlane(ptr.x, ptr.y);
       if (hit) { this.target.x = hit.x; this.target.y = hit.y; }
     }
     const swing = this.swingQueued;

@@ -28,6 +28,16 @@ see "Ready?", a 3-2-1 countdown, and the match starts.
 Other modes:
 - `/?mode=hotseat`: a full match on one device. The view stays behind Player 1; whoever must hit next gets the controls.
 - `/?mode=practice`: hitting practice with a ball feeder and a test-shot panel.
+- `/?mode=cpu&level=easy|normal|hard`: play a match against the computer.
+
+### Easy mode (default)
+
+The bat follows the mouse (or finger). No click is needed to hit: any clean touch of the bat
+sends the ball back onto the other half. A quick upward mouse flick as the ball arrives hits
+harder and deeper; moving the bat sideways at contact aims the ball that way. When the bat is
+already close to the ball's path it slides onto it. Serves are one press and slow, and each
+return in a rally is a little faster than the last. Turn Easy mode off in settings for the full
+manual controls (pointer lock, click to swing, toss and strike serves).
 
 ## How to play
 

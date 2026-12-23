@@ -53,7 +53,7 @@ if (!webglAvailable()) {
     onSettings(f) { appliers.add(f); f(settings.s); },
   };
   if (mode === 'practice') import('./practice.js').then((m) => m.startPractice(gs, app));
-  else if (mode === 'hotseat') import('./hotseat.js').then((m) => m.startHotseat(gs, app));
+  else if (mode === 'hotseat' || mode === 'cpu') import('./hotseat.js').then((m) => m.startHotseat(gs, app));
   else startOnline(gs, app);
 }
 
@@ -72,6 +72,7 @@ function startOnline(gs, app) {
     input.sensitivity = st.sensitivity;
     input.touchSensitivity = 1.6 * st.sensitivity;
     input.useLock = !st.easy;
+    input.mouseFlick = st.easy;
     if (st.easy && document.pointerLockElement) document.exitPointerLock();
     hud.setEasy(st.easy);
     pcam.heightOffset = st.cameraHeight;

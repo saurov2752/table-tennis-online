@@ -1,15 +1,58 @@
-// Hot-seat mode (?mode=hotseat): a full local match on one device. The view jumps to whoever
-// must act next. Runs the same shared match engine the server uses.
+// Hot-seat mode (?mode=hotseat): a full local match on one device. The view stays behind
+// Player 1; whoever must act next gets the controls. Runs the same shared match engine the server uses.
+// Computer mode (?mode=cpu&level=easy|normal|hard): you are Player 1, the computer plays Player 2.
 import { PlayerCamera } from './camera.js';
 import { Hud } from './hud.js';
 import { InputController } from './input.js';
-import { EasyAssist } from './easy.js';
+import { EasyAssist, intercept } from './easy.js';
 import { HIT_PLANE, SIDE_SIGN, PADDLE_PHYS } from '/shared/constants.js';
 import {
-  createGame, stepGame, createStepper, predictLanding, TICK_DT, activePlayer, forcePoint,
+  createGame, stepGame, createStepper, predictLanding, TICK_DT, activePlayer, forcePoint, GUIDED,
 } from '/shared/physics.js';
 
 const params = new URLSearchParams(location.search);
+
+// Computer opponent levels. AIM: how far (m, std dev) its bat lands from the ball, growing
+// as the rally speeds up; FLICK: how often it strokes instead of blocking.
+const CPU_LEVELS = {
+  easy: { AIM: 0.075, FLICK: 0.15, SERVE_DELAY: 1.4 },
+  normal: { AIM: 0.055, FLICK: 0.35, SERVE_DELAY: 1.1 },
+  hard: { AIM: 0.04, FLICK: 0.55, SERVE_DELAY: 0.9 },
+};
+const gauss = () => { const u = Math.random() || 1e-9; return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); };
+
+/** The computer's bat: aims for where the ball will cross, a little off, and serves by itself. */
+class CpuPlayer {
+  constructor(level) { this.L = CPU_LEVELS[level] || CPU_LEVELS.normal; this.reset(); }
+  reset() { this.key = null; this.off = null; this.flick = false; this.swung = false; this.serveWait = null; this.valid = false; }
+
+  /** Fills inp (the computer's input this tick). */
+  act(g, me, inp, flight, dt) {
+    const end = g.ends[me];
+    // Serve: wait a moment, toss, strike near the top.
+    if (g.phase === 'serveReady' && g.server === me) {
+      if (this.serveWait == null) this.serveWait = this.L.SERVE_DELAY;
+      this.serveWait -= dt;
+      if (this.serveWait <= 0) { inp.toss = true; this.serveWait = null; }
+      return;
+    }
+    if (g.phase === 'toss' && g.server === me) { if (g.ball.v.y < 0.3) Object.assign(inp, { serve: true, swingType: 'normal' }); return; }
+    this.serveWait = null;
+    const live = g.phase === 'rally' || g.phase === 'serveFlight';
+    if (!live || Math.sign(g.ball.v.z) !== SIDE_SIGN[end]) { this.key = null; inp.x = 0; return; }
+    if (this.key !== flight) {
+      this.key = flight; this.valid = false; this.swung = false;
+      const grow = 1 + 0.08 * (g.rally && g.rally.hits ? g.rally.hits : 0);
+      this.off = { x: gauss() * this.L.AIM * grow, y: gauss() * this.L.AIM * grow * 0.7 };
+      this.flick = Math.random() < this.L.FLICK;
+    }
+    const plan = intercept(g.ball, end, this.valid);
+    if (!plan) return;
+    this.valid = true;
+    inp.x = plan.x + this.off.x; inp.y = plan.y + this.off.y;
+    if (this.flick && !this.swung && plan.tta <= 0.13) { this.swung = true; Object.assign(inp, { swing: true, swingType: 'top' }); }
+  }
+}
 
 export function startHotseat(gs, app) {
   const { sound } = app;
@@ -19,7 +62,10 @@ export function startHotseat(gs, app) {
   const swingBtn = document.getElementById('swingBtn');
   if (matchMedia('(pointer: coarse)').matches) swingBtn.classList.remove('hidden');
   const input = new InputController(canvas, pcam, { swingButton: swingBtn });
-  const names = ['Player 1', 'Player 2'];
+  const cpuMode = params.get('mode') === 'cpu';
+  const cpu = cpuMode ? new CpuPlayer(params.get('level')) : null;
+  const ME = 0; // in computer mode I am always Player 1
+  const names = cpuMode ? ['You', 'Computer'] : ['Player 1', 'Player 2'];
   let assistOn = true;
   let easyOn = true;
   const easy = new EasyAssist();
@@ -30,6 +76,7 @@ export function startHotseat(gs, app) {
     input.sensitivity = st.sensitivity;
     input.touchSensitivity = 1.6 * st.sensitivity;
     input.useLock = !st.easy;
+    input.mouseFlick = st.easy;
     if (st.easy && document.pointerLockElement) document.exitPointerLock();
     hud.setEasy(st.easy);
     pcam.heightOffset = st.cameraHeight;
@@ -56,7 +103,8 @@ export function startHotseat(gs, app) {
 
   // The view always stays behind Player 1 (and follows Player 1 when ends switch).
   // Whoever must hit next gets the controls; Player 2 moves the far paddle from this view.
-  function viewPlayer(p, animate) {
+  function viewPlayer(pIn, animate) {
+    const p = cpuMode ? ME : pIn; // against the computer my controls never move
     const viewEnd = g.ends[0];
     if (viewEnd !== pcam.side || animate) {
       pcam.setSide(viewEnd, animate);
@@ -96,7 +144,7 @@ export function startHotseat(gs, app) {
             title: `${names[e.winner]} wins the match!`,
             score: `${e.games[0]} – ${e.games[1]}`,
             games: [`Final game ${g.scores[0]}–${g.scores[1]}`],
-            status: 'Local hot-seat match',
+            status: cpuMode ? `Against the computer (${params.get('level') || 'normal'})` : 'Local hot-seat match',
             onRematch: () => { hud.hideMatchOver(); g = createGame(overrides, (Math.random() * 1e9) | 0); active = activePlayer(g); viewPlayer(active, false); },
             onMenu: () => { location.href = '/'; },
           });
@@ -108,15 +156,21 @@ export function startHotseat(gs, app) {
 
   function tick(dt) {
     const inputs = [0, 1].map((p) => ({ ...lastInput[p] }));
+    if (cpu) {
+      Object.assign(inputs[1], { swing: false, toss: false, serve: false });
+      if (!g.paused) cpu.act(g, 1, inputs[1], flight, dt);
+    }
+    // Against the computer, only my presses count, and only when it's my turn.
+    if (cpu && pending && active !== ME) pending = null;
     if (pending && g.phase === 'serveReady' && g.server === active) autoServe = easyOn;
-    // Easy mode: pull the active player's paddle to the ball and swing for them.
+    // Easy mode: slide the active player's bat onto the ball when it is already close.
     if (easyOn && !g.paused) {
-      const end = g.ends[active];
+      const who = cpuMode ? ME : active;
+      const end = g.ends[who];
       const incoming = (g.phase === 'rally' || g.phase === 'serveFlight') && Math.sign(g.ball.v.z) === SIDE_SIGN[end];
       easy.update(dt, g.ball, end, incoming, flight);
-      const tg = easy.target(inputs[active].x, inputs[active].y);
-      inputs[active].x = tg.x; inputs[active].y = tg.y;
-      if (easy.shouldSwing()) Object.assign(inputs[active], { swing: true, swingType: input.swingType === 'normal' ? 'top' : input.swingType });
+      const tg = easy.target(inputs[who].x, inputs[who].y);
+      inputs[who].x = tg.x; inputs[who].y = tg.y;
       if (autoServe && g.phase === 'toss' && g.server === active && g.ball.v.y < 0.3) {
         Object.assign(inputs[active], { serve: true, swingType: input.swingType });
         autoServe = false;
@@ -128,7 +182,9 @@ export function startHotseat(gs, app) {
       pending = null;
     }
     ballPrev = { ...g.ball.p };
-    g.paddles.A.assist = g.paddles.B.assist = assistOn ? 1 : 0;
+    const mine = easyOn ? GUIDED : assistOn ? 1 : 0;
+    g.paddles[g.ends[0]].assist = mine;
+    g.paddles[g.ends[1]].assist = cpu ? GUIDED : mine; // the computer always plays the easy-mode return
     const events = stepGame(g, inputs, dt);
     handleEvents(events);
     if (events.some((e) => e.type === 'bounce' || e.type === 'paddle' || e.type === 'serveHit')) landingTimer = 0;
@@ -164,13 +220,13 @@ export function startHotseat(gs, app) {
     last = now;
 
     const s = input.sample(realDt);
-    Object.assign(lastInput[active], { x: s.x, y: s.y, angle: s.angle, swingType: s.swingType });
+    Object.assign(lastInput[cpuMode ? ME : active], { x: s.x, y: s.y, angle: s.angle, swingType: s.swingType });
     if (s.swing) pending = { swingType: s.swingType };
 
     // The game waits while the controls overlay is open.
     const alpha = stepper(g.paused || hud.controlsOpen ? 0 : realDt * timeScale, tick);
 
-    const end = g.ends[active];
+    const end = g.ends[cpuMode ? ME : active];
     landingTimer -= realDt;
     if (landingTimer <= 0) {
       landingTimer = 0.1;
@@ -202,7 +258,9 @@ export function startHotseat(gs, app) {
 
     fpsAcc += realDt; fpsFrames++;
     if (fpsAcc > 0.5) { fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
-    hud.setDebug(`hot-seat · you are ${names[active]} (end ${end})\nfps: ${fps}${easyOn ? '\neasy mode' : `\nmouse: ${input.locked ? 'captured' : 'click table to capture'}`}`);
+    if (cpuMode) prompt = g.phase === 'serveReady' && g.server !== ME ? 'Computer to serve' : prompt.replace(`${names[ME]} to serve`, 'Your serve');
+    if (cpuMode) hud.setPrompt(prompt);
+    hud.setDebug(`${cpuMode ? `vs computer (${params.get('level') || 'normal'})` : `hot-seat · you are ${names[active]}`} (end ${end})\nfps: ${fps}${easyOn ? '\neasy mode' : `\nmouse: ${input.locked ? 'captured' : 'click table to capture'}`}`);
     rafId = requestAnimationFrame(frame);
   }
   let rafId = requestAnimationFrame(frame);
