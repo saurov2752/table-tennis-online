@@ -41,8 +41,8 @@ export class Hud {
         <h2>How to play</h2>
         <div class="easy-only">
           <ol class="steps">
-            <li>Your bat <b>follows your mouse</b> (or finger). Put it in the ball's path.</li>
-            <li>No click needed: the ball <b>bounces off your bat</b>. Move the mouse <b>up quickly</b> as it arrives to hit harder, and sideways to aim.</li>
+            <li>Move your mouse (or finger) <b>left and right</b>. The bat's height is set for you.</li>
+            <li>Get the bat <b>in line with the ball</b> and it hits by itself, no click needed. Flick the mouse <b>up quickly</b> as it arrives to hit harder.</li>
             <li>To <b>serve</b>: click, tap or press <b>Space</b> once.</li>
           </ol>
           <p class="tip">The ball must bounce once on your side before you hit it. The ring on the table shows where it will land. Each point starts slow and gets faster as the rally goes on.
@@ -138,11 +138,11 @@ export class Hud {
   }
   hideControls() {
     this.controls.classList.add('hidden');
-    try { localStorage.setItem('tt_controls_seen3', '1'); } catch { /* private mode */ }
+    try { localStorage.setItem('tt_controls_seen4', '1'); } catch { /* private mode */ }
   }
   showControlsOnce() {
     let seen = false;
-    try { seen = localStorage.getItem('tt_controls_seen3') === '1'; } catch { /* ignore */ }
+    try { seen = localStorage.getItem('tt_controls_seen4') === '1'; } catch { /* ignore */ }
     if (!seen) this.showControls();
   }
 

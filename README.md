@@ -32,10 +32,11 @@ Other modes:
 
 ### Easy mode (default)
 
-The bat follows the mouse (or finger). No click is needed to hit: any clean touch of the bat
-sends the ball back onto the other half. A quick upward mouse flick as the ball arrives hits
+The mouse (or finger) moves the bat left and right only; its height is set automatically to
+the incoming ball. No click is needed to hit: any clean touch of the bat sends the ball back
+onto the other half. A quick upward mouse flick as the ball arrives hits
 harder and deeper; moving the bat sideways at contact aims the ball that way. When the bat is
-already close to the ball's path it slides onto it. Serves are one press and slow, and each
+close to the ball's line it slides onto it. Serves are one press and slow, and each
 return in a rally is a little faster than the last. Turn Easy mode off in settings for the full
 manual controls (pointer lock, click to swing, toss and strike serves).
 

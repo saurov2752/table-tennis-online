@@ -29,7 +29,7 @@ export class SettingsPanel {
     this.el.innerHTML = `
       <div class="card">
         <h2>Settings</h2>
-        <label class="row"><input type="checkbox" data-k="easy"><span>Easy mode<small>Bat follows the mouse, no click needed to hit, slow start. Turn off for full control.</small></span></label>
+        <label class="row"><input type="checkbox" data-k="easy"><span>Easy mode<small>Move the bat left-right only; it hits when in line with the ball. Turn off for full control.</small></span></label>
         <label class="row"><input type="checkbox" data-k="marker"><span>Bounce marker<small>Shows where the incoming ball will land</small></span></label>
         <label class="row"><input type="checkbox" data-k="assist"><span>Return assist<small>Helps your returns land on the table (your hits only)</small></span></label>
         <label class="row"><input type="checkbox" data-k="sound"><span>Sound</span></label>

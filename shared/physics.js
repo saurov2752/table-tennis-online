@@ -474,7 +474,7 @@ export function guidedReturn(b, pad) {
   const power = clamp(fwd / 6, 0, 1);
   // Slow at the start of a point, a little faster with every return; a flick adds more.
   const base = Math.min(EASY_SPEED.MAX, EASY_SPEED.START + EASY_SPEED.STEP * (pad.rallyHits || 0));
-  const zt = toward * HALF_LENGTH * (0.55 + 0.3 * power);
+  const zt = toward * HALF_LENGTH * (0.68 + 0.2 * power); // deep enough that the ball comes up to the other bat
   const xt = clamp(b.p.x * 0.4 + pad.v.x * 0.15, -(HALF_WIDTH - 0.15), HALF_WIDTH - 0.15);
   b.spin = { x: b.spin.x * 0.5, y: b.spin.y * 0.3, z: b.spin.z * 0.5 };
   const test = cloneBall(b);

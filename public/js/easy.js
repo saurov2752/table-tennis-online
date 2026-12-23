@@ -1,7 +1,8 @@
 // Easy mode: helps a new player hit the ball.
 //   - finds where the incoming ball will reach your paddle (after it bounces on your side,
 //     as the rules require),
-//   - when your bat is already close to that point, slides it onto the ball.
+//   - sets the bat's height for you (you only move it left-right),
+//   - when your bat is close to the ball's line, slides it onto the ball.
 // It never swings for you: the bat blocks the ball back on contact, and a quick upward
 // flick of the mouse (or a click / tap / Space) adds a stroke.
 // It only produces normal inputs (a paddle target and a swing), so the server treats an easy
@@ -9,11 +10,11 @@
 import { HALF_LENGTH, HIT_PLANE, SIDE_SIGN } from '/shared/constants.js';
 import { stepBall, cloneBall, TICK_DT } from '/shared/physics.js';
 
-// The player always moves the bat. Easy mode only helps when the bat is already close:
-// inside NEAR of where the ball will cross, the bat slides onto the ball; past FAR it gets no help.
+// The player moves the bat left-right. Inside NEAR (m, sideways) of the ball's line the bat
+// slides onto the ball; past FAR it gets no help.
 export const EASY = {
-  NEAR: Number(globalThis.__TT_NEAR ?? 0.22),  // m: full help inside this distance
-  FAR: Number(globalThis.__TT_FAR ?? 0.4),     // m: no help beyond this distance
+  NEAR: Number(globalThis.__TT_NEAR ?? 0.3),  // m: full help inside this distance
+  FAR: Number(globalThis.__TT_FAR ?? 0.5),     // m: no help beyond this distance
 };
 const REPLAN = 0.05;        // s between trajectory predictions
 const HOLD_TIME = 0.2;      // s before contact when the bat stops sliding (so it meets the ball still)
@@ -45,15 +46,19 @@ export class EasyAssist {
     if (this.plan) this.valid = true;
   }
 
-  /** Paddle target: where the player put the bat, slid onto the ball only when it is close. */
-  target(px, py) {
-    if (!this.plan) return { x: px, y: py };
+  /**
+   * Paddle target. The player only moves the bat left-right; its height is set for them
+   * (to the ball's height when it is on its way, else a ready height). When the bat is close
+   * to the ball's line, it slides onto it.
+   */
+  target(px) {
+    if (!this.plan) return { x: px, y: HIT_PLANE.DEFAULT_Y };
     if (this.hold) return this.hold;
-    const d = Math.hypot(this.plan.x - px, this.plan.y - py);
+    const d = Math.abs(this.plan.x - px);
     const k = clamp((EASY.FAR - d) / (EASY.FAR - EASY.NEAR), 0, 1);
     const t = {
       x: clamp(px + (this.plan.x - px) * k, HIT_PLANE.MIN_X, HIT_PLANE.MAX_X),
-      y: clamp(py + (this.plan.y - py) * k, HIT_PLANE.MIN_Y, HIT_PLANE.MAX_Y),
+      y: clamp(this.plan.y, HIT_PLANE.MIN_Y, HIT_PLANE.MAX_Y),
     };
     if (this.plan.tta < HOLD_TIME && k > 0) this.hold = t;
     return t;
