@@ -34,6 +34,9 @@ export function startPractice(gs, app) {
   app.onSettings((st) => {
     input.sensitivity = st.sensitivity;
     input.touchSensitivity = 1.6 * st.sensitivity;
+    input.useLock = !st.easy;
+    if (st.easy && document.pointerLockElement) document.exitPointerLock();
+    hud.setEasy(st.easy);
     pcam.heightOffset = st.cameraHeight;
     assistMarker = st.marker;
   });

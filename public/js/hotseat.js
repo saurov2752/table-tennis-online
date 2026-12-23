@@ -3,6 +3,7 @@
 import { PlayerCamera } from './camera.js';
 import { Hud } from './hud.js';
 import { InputController } from './input.js';
+import { EasyAssist } from './easy.js';
 import { HIT_PLANE, SIDE_SIGN, PADDLE_PHYS } from '/shared/constants.js';
 import {
   createGame, stepGame, createStepper, predictLanding, TICK_DT, activePlayer, forcePoint,
@@ -20,13 +21,21 @@ export function startHotseat(gs, app) {
   const input = new InputController(canvas, pcam, { swingButton: swingBtn });
   const names = ['Player 1', 'Player 2'];
   let assistOn = true;
+  let easyOn = true;
+  const easy = new EasyAssist();
+  let flight = 0;
+  let autoServe = false;
   let assistMarker = true;
   app.onSettings((st) => {
     input.sensitivity = st.sensitivity;
     input.touchSensitivity = 1.6 * st.sensitivity;
+    input.useLock = !st.easy;
+    if (st.easy && document.pointerLockElement) document.exitPointerLock();
+    hud.setEasy(st.easy);
     pcam.heightOffset = st.cameraHeight;
     assistMarker = st.marker;
     assistOn = st.assist;
+    easyOn = st.easy;
   });
   let lastCount = null;
 
@@ -94,6 +103,21 @@ export function startHotseat(gs, app) {
 
   function tick(dt) {
     const inputs = [0, 1].map((p) => ({ ...lastInput[p] }));
+    if (pending && g.phase === 'serveReady' && g.server === active) autoServe = easyOn;
+    // Easy mode: pull the active player's paddle to the ball and swing for them.
+    if (easyOn && !g.paused) {
+      const end = g.ends[active];
+      const incoming = (g.phase === 'rally' || g.phase === 'serveFlight') && Math.sign(g.ball.v.z) === SIDE_SIGN[end];
+      easy.update(dt, g.ball, end, incoming, flight);
+      const tg = easy.target(inputs[active].x, inputs[active].y);
+      inputs[active].x = tg.x; inputs[active].y = tg.y;
+      if (easy.shouldSwing()) Object.assign(inputs[active], { swing: true, swingType: input.swingType === 'normal' ? 'top' : input.swingType });
+      if (autoServe && g.phase === 'toss' && g.server === active && g.ball.v.y < 0.3) {
+        Object.assign(inputs[active], { serve: true, swingType: input.swingType });
+        autoServe = false;
+      }
+    }
+    if (g.phase !== 'toss' && g.phase !== 'serveReady') autoServe = false;
     if (pending) {
       Object.assign(inputs[active], { swing: true, swingType: pending.swingType, toss: true, serve: true });
       pending = null;
@@ -103,6 +127,7 @@ export function startHotseat(gs, app) {
     const events = stepGame(g, inputs, dt);
     handleEvents(events);
     if (events.some((e) => e.type === 'bounce' || e.type === 'paddle' || e.type === 'serveHit')) landingTimer = 0;
+    if (events.some((e) => e.type === 'paddle' || e.type === 'serveHit')) flight++;
     // Hot-seat: hand the controls (and the view) to whoever must act next.
     const next = activePlayer(g);
     if (next !== active) {
@@ -166,13 +191,13 @@ export function startHotseat(gs, app) {
     lastCount = count;
     hud.setCountdown(count);
     let prompt = '';
-    if (g.phase === 'serveReady') prompt = `${names[g.server]} to serve: Space / click / tap to toss`;
-    else if (g.phase === 'toss') prompt = 'Space / click / tap again to strike (Shift: backspin, Ctrl: topspin)';
+    if (g.phase === 'serveReady') prompt = `${names[g.server]} to serve: Space / click / tap${easyOn ? '' : ' to toss'}`;
+    else if (g.phase === 'toss' && !easyOn) prompt = 'Space / click / tap again to strike (Shift: backspin, Ctrl: topspin)';
     hud.setPrompt(prompt);
 
     fpsAcc += realDt; fpsFrames++;
     if (fpsAcc > 0.5) { fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
-    hud.setDebug(`hot-seat · you are ${names[active]} (end ${end})\nfps: ${fps}\nmouse: ${input.locked ? 'captured' : 'click table to capture'}`);
+    hud.setDebug(`hot-seat · you are ${names[active]} (end ${end})\nfps: ${fps}${easyOn ? '\neasy mode' : `\nmouse: ${input.locked ? 'captured' : 'click table to capture'}`}`);
     rafId = requestAnimationFrame(frame);
   }
   let rafId = requestAnimationFrame(frame);

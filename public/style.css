@@ -169,3 +169,10 @@ canvas, .btn, #swingBtn { -webkit-touch-callout: none; }
   .latency { font-size: 11px; padding: 3px 8px; }
 }
 .practice .gear { top: auto; bottom: 12px; left: 12px; right: auto; }
+/* easy mode */
+.controls .easy-only { display: none; }
+.controls.easy .easy-only { display: block; }
+.controls.easy .pro-only { display: none; }
+.controls .steps { font-size: 17px; line-height: 1.6; padding-left: 22px; }
+.controls .steps li { margin: 6px 0; }
+.easy-mode #swingBtn { display: none !important; }

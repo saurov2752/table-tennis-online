@@ -11,6 +11,7 @@ export class InputController {
     this.canvas = canvas;
     this.pcam = pcam;
     this.sensitivity = 1;
+    this.useLock = true;          // false in easy mode: the paddle simply follows the cursor
     this.touchSensitivity = 1.6;
     this.target = { x: 0, y: HIT_PLANE.DEFAULT_Y };
     this.angle = PADDLE_PHYS.DEFAULT_ANGLE;
@@ -32,7 +33,7 @@ export class InputController {
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       if (e.button !== 0) return;
-      if (!this.locked && !this.lockFailed && canvas.requestPointerLock && !matchMedia('(pointer: coarse)').matches) {
+      if (this.useLock && !this.locked && !this.lockFailed && canvas.requestPointerLock && !matchMedia('(pointer: coarse)').matches) {
         // First click captures the mouse (raw movement, not limited by the window edge).
         try {
           const p = canvas.requestPointerLock();

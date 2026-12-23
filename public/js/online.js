@@ -17,6 +17,7 @@
 //              The lead changes gradually (time runs a little faster or slower for the ball)
 //              so the switch is never a jump.
 import { HIT_PLANE, PADDLE_PHYS, SIDE_SIGN, SWING, HIT_ASSIST } from '/shared/constants.js';
+import { EasyAssist } from './easy.js';
 import {
   createPaddle, updatePaddle, predictLanding, stepBall, cloneBall, serveStrike, TICK_DT,
 } from '/shared/physics.js';
@@ -56,6 +57,10 @@ export class OnlineMatch {
     this.sound = ctx.app.sound;
     this.settings = ctx.app.settings;
     this.lastCount = null;
+    this.easy = new EasyAssist();
+    this.autoServe = false;
+    this.easySwingAt = null;
+    this.localSwingAt = null;
     this.lastLocalHit = -1e9;     // performance.now() of my last predicted hit / serve
     this.recentSounds = {};       // type -> time, to avoid double sounds after a correction
     this.landing = null;
@@ -445,17 +450,42 @@ export class OnlineMatch {
     Object.assign(this.localTarget, { x: inp.x, y: inp.y, angle: inp.angle, swingType: inp.swingType });
     let swing = null;
     let serveHit = null;
+    const easyOn = !!this.settings.s.easy;
     if (inp.swing && this.input.enabled && !paused) {
       const act = this.serveAction();
-      if (act === 'toss') this.socket.emit('serveToss', {});
+      if (act === 'toss') { this.socket.emit('serveToss', {}); this.autoServe = easyOn; }
       else if (act === 'hit') serveHit = inp.swingType;
       else swing = inp.swingType;
     }
-    const serving = L && ['countdown', 'serveReady', 'toss'].includes(L.phase);
-    if (swing && !serving) this.localTarget.swing = true;
 
     const sNow = this.serverNow(now);
     const ready = L && sNow != null;
+
+    // Easy mode: pull the paddle to the incoming ball and swing for the player.
+    if (easyOn && ready && !paused && this.input.enabled) {
+      const incoming = LIVE.has(L.phase) && Math.sign(L.ball.v.z) === SIDE_SIGN[this.myEnd] && !this.pendingHit;
+      const ball = this.pball && !this.pball.toss ? this.pball.b : (incoming ? this.authBallAt(sNow + this.lead) : null);
+      const ballT = this.pball && !this.pball.toss ? this.pball.t : sNow + this.lead;
+      this.easy.update(realDt, ball, this.myEnd, incoming, this.incomingSince, ballT);
+      const tg = this.easy.target(this.localTarget.x, this.localTarget.y);
+      this.localTarget.x = tg.x; this.localTarget.y = tg.y;
+      const at = swing ? null : this.easy.scheduleSwing();
+      if (at != null) {
+        swing = inp.swingType === 'normal' ? 'top' : inp.swingType;
+        this.easySwingAt = at; // both the server and my local paddle start the swing on that tick
+      }
+      // One-press serve: strike automatically near the top of the toss I see.
+      const tossBall = this.pball && this.pball.toss ? this.pball.b : (L.phase === 'toss' ? L.ball : null);
+      if (this.autoServe && L.phase === 'toss' && L.serving === this.me && tossBall && tossBall.v.y < 0.3 && !serveHit) {
+        serveHit = inp.swingType;
+        this.autoServe = false;
+      }
+    } else {
+      this.easy.update(realDt, null, this.myEnd, false, null);
+    }
+    if (L && L.phase !== 'toss' && L.phase !== 'serveReady') this.autoServe = false;
+    const serving = L && ['countdown', 'serveReady', 'toss'].includes(L.phase);
+    if (swing && !serving && this.easySwingAt == null) this.localTarget.swing = true;
 
     // Ball lead: ahead when the ball is coming to me, behind otherwise; changed gradually.
     const predict = ready && this.wantPrediction();
@@ -494,7 +524,9 @@ export class OnlineMatch {
     this.acc += paused ? 0 : realDt;
     // A swing starts on my next tick; tell the server which ball time that tick shows.
     const tickBallT = ready ? sNow + this.lead - this.acc + TICK_DT : null;
-    if (this.input.enabled && (swing || now - this.lastSend >= SEND_INTERVAL)) this.sendInput(now, swing, tickBallT);
+    const swingAt = swing && this.easySwingAt != null ? this.easySwingAt : tickBallT;
+    if (swing && this.easySwingAt != null) { this.localSwingType = swing; this.localSwingAt = this.easySwingAt; this.easySwingAt = null; }
+    if (this.input.enabled && (swing || now - this.lastSend >= SEND_INTERVAL)) this.sendInput(now, swing, swingAt);
     // The serve strike is aimed at the toss height I saw, like a swing.
     if (serveHit) {
       this.socket.emit('serveHit', { stroke: serveHit, at: tickBallT ?? undefined });
@@ -513,6 +545,11 @@ export class OnlineMatch {
     for (let k = 1; k <= ticks; k++) {
       this.acc -= TICK_DT;
       this.localPad.assist = this.settings.s.assist ? HIT_ASSIST.STRENGTH : 0;
+      if (this.localSwingAt != null && ready && sNow + this.lead - this.acc >= this.localSwingAt - 1e-6) {
+        this.localTarget.swing = true;
+        this.localTarget.swingType = this.localSwingType;
+        this.localSwingAt = null;
+      }
       updatePaddle(this.localPad, this.localTarget, TICK_DT);
       this.localTarget.swing = false;
       if (this.pball) {
@@ -588,7 +625,9 @@ export class OnlineMatch {
       this.hud.setCountdown(count);
       const act = this.serveAction();
       let prompt = '';
-      if (act === 'toss') prompt = 'Your serve: Space / click / tap to toss';
+      const easyOn2 = !!this.settings.s.easy;
+      if (act === 'toss') prompt = easyOn2 ? 'Your serve: click / tap / Space to serve' : 'Your serve: Space / click / tap to toss';
+      else if (act === 'hit' && easyOn2 && this.autoServe) prompt = '';
       else if (act === 'hit') prompt = 'Space / click / tap again to strike (Shift: backspin, Ctrl: topspin)';
       else if (!paused && (L.phase === 'serveReady' || L.phase === 'toss')) prompt = `${this.names[L.serving]} is serving…`;
       this.hud.setPrompt(this.opponentGone ? '' : prompt);
@@ -597,7 +636,7 @@ export class OnlineMatch {
     this.pcam.update(realDt, this.localPad.base.x);
     this.gs.updateFigures(realDt);
     this.gs.render();
-    this.hud.setDebug(`${this.names[this.me]} · end ${this.myEnd}\nmouse: ${this.input.locked ? 'captured' : 'click table to capture'}`);
+    this.hud.setDebug(`${this.names[this.me]} · end ${this.myEnd}${this.settings.s.easy ? ' · easy mode' : `\nmouse: ${this.input.locked ? 'captured' : 'click table to capture'}`}`);
     this.rafId = requestAnimationFrame((t) => this.frame(t));
   }
 

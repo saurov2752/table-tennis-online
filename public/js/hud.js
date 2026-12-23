@@ -39,7 +39,16 @@ export class Hud {
     this.controls = el('div', 'overlay controls hidden', document.body, `
       <div class="card">
         <h2>How to play</h2>
-        <div class="cols">
+        <div class="easy-only">
+          <ol class="steps">
+            <li><b>Move</b> your mouse (or drag your finger) to put your paddle near the ball.</li>
+            <li>The paddle <b>hits by itself</b> when the ball arrives. Just get close!</li>
+            <li>To <b>serve</b>: click, tap or press <b>Space</b> once.</li>
+          </ol>
+          <p class="tip">The ball must bounce once on your side before you hit it. The ring on the table shows where it will land.
+          Want full control? Turn off <b>Easy mode</b> in settings (⚙).</p>
+        </div>
+        <div class="cols pro-only">
           <div><h3>Mouse + keyboard</h3><ul>
             <li><b>Click</b> the table to capture the mouse, then <b>move</b> your paddle</li>
             <li><b>Click</b> or <b>Space</b> to swing</li>
@@ -52,8 +61,8 @@ export class Hud {
             <li><b>Flick up</b> or press <b>SWING</b> to hit (flick down: slice)</li>
             <li>Serving: <b>tap</b> to toss, <b>tap</b> again to strike</li></ul></div>
         </div>
-        <p class="tip">Get your paddle where the ball will be (the faint ring shows where it lands), then swing as it arrives.</p>
-        <button class="btn primary" data-act="ok">Got it</button>
+        <p class="tip pro-only">Get your paddle where the ball will be (the faint ring shows where it lands), then swing as it arrives.</p>
+        <button class="btn primary" data-act="ok">Let's play</button>
       </div>`);
     this.controls.querySelector('[data-act=ok]').addEventListener('click', () => this.hideControls());
 
@@ -114,6 +123,12 @@ export class Hud {
     this.prompt.textContent = text;
     this.prompt.classList.remove('hidden');
   }
+  /** Easy mode changes the how-to-play text. */
+  setEasy(v) {
+    this.easy = !!v;
+    this.controls.classList.toggle('easy', this.easy);
+    document.body.classList.toggle('easy-mode', this.easy);
+  }
   setPaused(v) { this.pausedEl.classList.toggle('hidden', !v); }
 
   get controlsOpen() { return !this.controls.classList.contains('hidden'); }
@@ -123,11 +138,11 @@ export class Hud {
   }
   hideControls() {
     this.controls.classList.add('hidden');
-    try { localStorage.setItem('tt_controls_seen', '1'); } catch { /* private mode */ }
+    try { localStorage.setItem('tt_controls_seen2', '1'); } catch { /* private mode */ }
   }
   showControlsOnce() {
     let seen = false;
-    try { seen = localStorage.getItem('tt_controls_seen') === '1'; } catch { /* ignore */ }
+    try { seen = localStorage.getItem('tt_controls_seen2') === '1'; } catch { /* ignore */ }
     if (!seen) this.showControls();
   }
 

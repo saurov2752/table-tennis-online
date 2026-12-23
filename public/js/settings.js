@@ -1,11 +1,12 @@
 // Player settings, saved in localStorage, with a small panel (gear button, or O key).
+//   easy         easy mode: paddle pulled to the ball, automatic swing, one-press serve
 //   marker       bounce marker for the incoming ball
 //   assist       return assist: nudges your returns toward the table
 //   sensitivity  mouse / touch sensitivity
 //   sound, volume
 //   cameraHeight camera height offset in metres
 const KEY = 'tt_settings';
-const DEFAULTS = Object.freeze({ marker: true, assist: true, sensitivity: 1, sound: true, volume: 0.8, cameraHeight: 0 });
+const DEFAULTS = Object.freeze({ easy: true, marker: true, assist: true, sensitivity: 1, sound: true, volume: 0.8, cameraHeight: 0 });
 
 export function loadSettings() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
@@ -28,6 +29,7 @@ export class SettingsPanel {
     this.el.innerHTML = `
       <div class="card">
         <h2>Settings</h2>
+        <label class="row"><input type="checkbox" data-k="easy"><span>Easy mode<small>Your paddle moves to the ball and swings by itself. Turn off for full control.</small></span></label>
         <label class="row"><input type="checkbox" data-k="marker"><span>Bounce marker<small>Shows where the incoming ball will land</small></span></label>
         <label class="row"><input type="checkbox" data-k="assist"><span>Return assist<small>Helps your returns land on the table (your hits only)</small></span></label>
         <label class="row"><input type="checkbox" data-k="sound"><span>Sound</span></label>
