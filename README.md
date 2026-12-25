@@ -35,7 +35,9 @@ Other modes:
 The mouse (or finger) moves the bat left and right only; its height is set automatically to
 the incoming ball. No click is needed to hit: any clean touch of the bat sends the ball back
 onto the other half. A quick upward mouse flick as the ball arrives hits
-harder and deeper; moving the bat sideways at contact aims the ball that way. The Easy mode bat
+harder and deeper. Where the ball meets the bat sets the angle (left part of the bat: to the
+left, right part: to the right), and moving the bat sideways at contact puts sidespin on, so
+the ball curves that way. The Easy mode bat
 is bigger (PADDLE.EASY_SCALE), so being roughly in line with the ball is enough; nothing moves
 the bat sideways for you. Serves are one press and slow, and each
 return in a rally is a little faster than the last. Turn Easy mode off in settings for the full

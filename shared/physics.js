@@ -431,7 +431,7 @@ export function collidePaddle(b, pad, frac, events, assistStrength = HIT_ASSIST.
   }
   const sp = applyContact(b, nrm, e, PADDLE_PHYS.FRICTION, pad.v);
   if (sp > 0) {
-    if (assistStrength >= GUIDED) guidedReturn(b, pad);
+    if (assistStrength >= GUIDED) guidedReturn(b, pad, clamp((b.p.x - pp.x) / rx, -1, 1));
     else if (assistStrength > 0) assistReturn(b, pad.side, assistStrength);
     pad.hitCooldown = PADDLE_PHYS.HIT_COOLDOWN;
     events.push({ type: 'paddle', side: pad.side, p: { ...b.p }, speed: sp, offCenter: off, edge: !onFace });
@@ -467,6 +467,9 @@ export function classifyReturn(b, hitter, maxTime = 2) {
 
 /** Assist strength that turns on guidedReturn (Easy mode) instead of the small nudge. */
 export const GUIDED = 2;
+// Easy mode aim: ANGLE scales the bat-contact offset (-1..1 across the blade) into the landing
+// line; PUSH m of extra per m/s of sideways bat speed; CURVE rad/s of sidespin per m/s.
+const EASY_AIM = { ANGLE: 1.3, PUSH: 0.05, CURVE: 60, MAX_CURVE: 260 };
 const EASY_SPEED = { START: 4, STEP: 0.5, MAX: 10, FLICK: 0.5 }; // m/s horizontal
 
 /**
@@ -474,20 +477,29 @@ const EASY_SPEED = { START: 4, STEP: 0.5, MAX: 10, FLICK: 0.5 }; // m/s horizont
  * The bat's own motion still shapes the shot: moving it toward the net (a flick or a stroke)
  * hits harder and deeper, moving it sideways sends the ball that way.
  */
-export function guidedReturn(b, pad) {
+export function guidedReturn(b, pad, offX = 0) {
   const toward = -SIDE_SIGN[pad.side];
   const fwd = Math.max(0, pad.v.z * toward);
   const power = clamp(fwd / 6, 0, 1);
   // Slow at the start of a point, a little faster with every return; a flick adds more.
   const base = Math.min(EASY_SPEED.MAX, EASY_SPEED.START + EASY_SPEED.STEP * (pad.rallyHits || 0));
   const zt = toward * HALF_LENGTH * (0.68 + 0.2 * power); // deep enough that the ball comes up to the other bat
-  const xt = clamp(b.p.x * 0.4 + pad.v.x * 0.15, -(HALF_WIDTH - 0.15), HALF_WIDTH - 0.15);
-  b.spin = { x: b.spin.x * 0.5, y: b.spin.y * 0.3, z: b.spin.z * 0.5 };
+  // Angle: where the ball meets the bat. Off the bat's left part it goes left, off the right
+  // part right, off the middle fairly straight. Moving the bat sideways adds a little more.
+  const W = HALF_WIDTH - 0.12;
+  const xt = clamp(clamp(offX * EASY_AIM.ANGLE, -1, 1) * W + pad.v.x * EASY_AIM.PUSH, -W, W);
+  // Curve: moving the bat sideways while hitting puts sidespin on, so the ball bends that way.
+  const curve = clamp(pad.v.x * EASY_AIM.CURVE, -EASY_AIM.MAX_CURVE, EASY_AIM.MAX_CURVE) * toward;
+  const spin0 = { x: b.spin.x * 0.5, y: b.spin.y * 0.3, z: b.spin.z * 0.5 };
   const test = cloneBall(b);
-  for (const scale of [1, 0.8, 0.65, 0.5]) {
+  let fallback = null;
+  // Try the shot as played first; if the other player could never reach it (or it can't land
+  // in), make it slower, curve less, then angle less.
+  for (const [scale, curveK, angleK] of [[1, 1, 1], [0.8, 1, 1], [1, 0.5, 1], [0.65, 0.5, 1], [0.8, 0, 1], [0.8, 0, 0.6], [0.6, 0, 0.3], [0.5, 0, 0]]) {
     const H = base * (1 + EASY_SPEED.FLICK * power) * scale;
-    const dx = xt - b.p.x; const dz = zt - b.p.z; const d = Math.hypot(dx, dz) || 1;
+    const dx = xt * angleK - b.p.x; const dz = zt - b.p.z; const d = Math.hypot(dx, dz) || 1;
     const vx = (H * dx) / d; const vz = (H * dz) / d;
+    b.spin = { ...spin0, y: spin0.y + curve * curveK };
     let best = null;
     for (let vy = -3; vy <= 8; vy += 0.3) {
       test.p = { ...b.p }; test.v = { x: vx, y: vy, z: vz }; test.spin = { ...b.spin };
@@ -498,8 +510,10 @@ export function guidedReturn(b, pad) {
       const err = Math.abs(res.z - zt) + (reachesBat(test, otherEnd(pad.side)) ? 0 : 10);
       if (!best || err < best.err) best = { vy, err };
     }
-    if (best) { b.v = { x: vx, y: best.vy, z: vz }; return; }
+    if (best && best.err < 10) { b.v = { x: vx, y: best.vy, z: vz }; return; }
+    if (best && !fallback) fallback = { v: { x: vx, y: best.vy, z: vz }, spin: { ...b.spin } };
   }
+  if (fallback) { b.v = fallback.v; b.spin = fallback.spin; }
 }
 
 /** Does this ball (one bounce on `side` still to come) reach that side's resting bat plane at a playable height? */
@@ -515,7 +529,9 @@ function reachesBat(sim, side) {
       if (e.type === 'table') { if (e.side !== side || ++bounces > 1) return false; }
       else if (e.type === 'floor' || e.type === 'tableSide') return false;
     }
-    if (sim.p.z * s >= planeZ) return bounces === 1 && sim.p.y >= HIT_PLANE.MIN_Y + 0.05 && sim.p.y <= HIT_PLANE.MAX_Y;
+    if (sim.p.z * s >= planeZ) {
+      return bounces === 1 && sim.p.y >= HIT_PLANE.MIN_Y + 0.05 && sim.p.y <= HIT_PLANE.MAX_Y && Math.abs(sim.p.x) <= HIT_PLANE.MAX_X - 0.1;
+    }
   }
   return false;
 }
